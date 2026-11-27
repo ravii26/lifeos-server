@@ -39,6 +39,10 @@ import { setBusyService } from "../now/brain.actions.js"
 import { proposeGoalPlanService, type GoalPlanProposal } from "../goalplan/goalplan.service.js"
 import { matchTarget, quickIntent } from "./assistant.quick.js"
 import { logChat } from "./assistant.log.js"
+import { keepHappened, tellChat } from "../entry/record.service.js"
+import { checkItem } from "../entry/entry.rules.js"
+import { keptFor, loadWhen } from "../entry/when.service.js"
+import { whatNow } from "../entry/when.rules.js"
 import { followUpChat } from "./assistant.followup.service.js"
 import { manageChat } from "./assistant.manage.service.js"
 import { editChat } from "./assistant.manage.edit.service.js"
@@ -113,6 +117,8 @@ export type ChatAction = (
   | { type: "ITEM_REMOVED"; itemType: "TASK" | "HABIT" | "PROJECT" | "NOTE"; id: string; title: string; detail: string; activityId?: string }
   // A number written to the Log (money, sleep, weight) or added to a count habit ("+1 water").
   | { type: "LOG_ADDED"; series: "money" | "sleep" | "weight"; value: number; unit: string; label: string | null; title: string; activityId?: string }
+  // Something they said happened, kept for "last time?" (any subject).
+  | { type: "RECORDED"; id: string; title: string; topic: string; activityId?: string }
   // A limit set ("max 1 h Instagram", "no sugar") or time added to one.
   // A timer started or stopped ("start timer for DSA", "stop timer"); minutes is 0 when discarded.
   | { type: "TIMER_STARTED"; id: string; title: string; activityId?: string }
@@ -214,7 +220,9 @@ const loadContext = async (userId: string, message: string) => {
   const shownTasks = pickTasksForPrompt(tasks, message, tomorrowKey, related)
   const notes = pickNotes(pickNotesForPrompt(allNotes, message, NOTES_PER_MESSAGE), allNotes, related)
   const patterns = patternFacts ? detectPatterns(patternFacts) : []
+  const kept = await keptFor(userId, message, todayKey).catch(() => [])
   return {
+    kept,
     timeZone,
     todayKey,
     name: user?.name ?? "",
@@ -282,6 +290,7 @@ const contextJson = (ctx: Ctx) =>
       }),
     ),
     // What they taught you. Answer from these, and only these.
+    yourKept: ctx.kept,
     yourNotes: ctx.notes.map((n) => ({ id: n.id, collection: n.collection, template: n.template, title: n.title, items: n.items, text: n.text?.slice(0, 600) ?? null })),
     otherNoteCollections: ctx.otherNoteCollections,
     tonightsOneThing: ctx.tonight?.commitment
@@ -330,6 +339,7 @@ You can take actions. Only use ids that appear in the context. Actions:
 - {"type":"WHERE_I_STAND","projectId":string|null}   ("where do I stand on my exam prep / how is my weight going / how am I doing on X". projectId from activeProjects, null = all. The app computes the answer.)
 - {"type":"LOG_PROGRESS","projectId":string,"count":number|null,"minutes":number|null,"value":number|null,"milestoneDone":boolean|null}   (they report progress on a project in activeProjects: "I solved 23 practice problems" -> count 23 on the MILESTONE project; "did 45 minutes of guitar" -> minutes 45 on the PRACTICE project; "weight is 83.2" -> value 83.2 on the OUTCOME project; "my resume is ready" -> milestoneDone true. Only one of count / minutes / value / milestoneDone.)
 - {"type":"SET_PROJECT_STATUS","projectId":string,"status":"PAUSED"|"ABANDONED"|"ACTIVE"|"COMPLETED"}   ("pause my investing goal" -> PAUSED; "let it go / drop it / I don't want this any more" -> ABANDONED; "resume it" -> ACTIVE; "I finished it" -> COMPLETED. Never delete.)
+- {"type":"RECORD","title":string,"topic":string|null,"date":"YYYY-MM-DD"|null,"numbers":[{"label":string|null,"value":number,"unit":string|null}]|null}   (they say something TOOK PLACE and no other action fits: "squat 30 kg 10 times", "Raj paid 500", "got up to the chorus", "chapter 3 done, example 2 left", "poha khaya". title = their words, short; numbers only ones they wrote; topic = the part of their life in 1-2 words. Never use it for plans, wishes, to-dos or feelings.)
 - {"type":"WEEK_CARD"}   ("how was my week", "weekly review". Only when they ask.)
 - {"type":"COMFORT","feeling":"lazy"|"low"|"sad"|"anxious"|"stressed"|"unmotivated"|"stuck"|"tired"|"lonely"|"angry"| one of myMoods exactly}   (they say how they feel. Reply as a FRIEND: listen first, warm, no tasks, no advice dump. The app adds anything they saved for exactly that feeling plus the smallest next step. If you have nothing for them, your own words are the support.)
 - {"type":"USE_NOTES","noteIds":[string]}   (your reply used what they taught you in yourNotes: emit this with the ids you used. The app adds "From your X note".)
@@ -355,6 +365,10 @@ Action rules:
 - When they say a goal ("I want to switch jobs in 6 months"), create the project (MILESTONE for a goal with stages, with 3-5 stage names in milestones, why, a deadline from the timeframe) plus EXACTLY 3 starter to-dos in "tasks" (concrete first steps, never fewer than 3). Do NOT add a habit for it yourself: put exactly one fitting habit in "suggest" for them to confirm.
 - If the request is unclear in a way you cannot resolve (two different readings, a missing time that matters), ask ONE short question and emit no action. Missing details that have a sensible default are not a reason to ask.
 - When two or more open to-dos could match "done with X", do not guess: ask which one and emit no COMPLETE_TASK.
+
+What they gave and told you (yourKept: plans, things to look up, what happened; any subject):
+- Answer questions about their own life from it, using the day and time. If it is not there, say you don't have it yet; never invent a name, number, date or step.
+- At night, don't suggest work.
 
 Notes ("Teach Ally"):
 - yourNotes holds what they taught you (lists, routines, playbooks, info). When a question can be answered from a note ("what can I eat?", "what's my warm-up?", "what do I do when anxious?"), answer ONLY from that note, in a short natural line, and emit USE_NOTES. Never add items or steps that are not in the note.
@@ -435,6 +449,9 @@ interface PlannedAction {
   blocks?: unknown
   sizeMinutes?: number | null
   block?: string | null
+  topic?: string | null
+  date?: string | null
+  numbers?: unknown
 }
 
 export const ROLES = ["FRIEND", "ASSISTANT", "MENTOR", "COACH", "GUIDE"] as const
@@ -597,7 +614,7 @@ export const isCrisis = (text: string) => CRISIS.test(text) || CRISIS_HINGLISH.t
 
 const EXPLICIT_TASK = /\b(add|task|remind|to-?do|todo|habit|project|goal|put .* on my list|note (it|that) down|yaad)\b/i
 
-const CREATES = new Set(["ADD_TASK", "ADD_HABIT", "ADD_PROJECT", "ADD_NOTE", "SET_REMINDER"])
+const CREATES = new Set(["ADD_TASK", "ADD_HABIT", "ADD_PROJECT", "ADD_NOTE", "SET_REMINDER", "RECORD"])
 
 export const CRISIS_REPLY =
   "I'm really glad you told me, and I'm sorry it feels this heavy. Please reach someone right now: a person you trust, or Tele-MANAS at 14416 (free, 24/7, India). If you're in immediate danger, call 112. I'm here to keep talking while you do."
@@ -847,6 +864,13 @@ const execute = async (userId: string, ctx: Ctx, planned: PlannedAction[], messa
           cite = comfortBlock(best, step)
           done.push({ type: "COMFORT_SHOWN", feeling, item: { id: best.id, title: best.title, url: best.url }, step })
         }
+      } else if (a.type === "RECORD" && a.title?.trim()) {
+        // Only their own words and numbers are kept, however the model words it.
+        const item = checkItem({ kind: "HAPPENED", title: a.title, topic: a.topic, date: a.date, numbers: a.numbers, quote: message }, message)
+        if (item) {
+          const kept = await keepHappened(userId, { title: item.title, dayOffset: 0, numbers: item.numbers }, { quote: message, topic: a.topic?.trim() ? item.topic : null, day: item.date })
+          done.push({ type: "RECORDED", ...kept })
+        }
       } else if (a.type === "USE_NOTES") {
         const used = strings(a.noteIds, 5).map((id) => ctx.notes.find((n) => n.id === id)).filter((n): n is NonNullable<typeof n> => !!n)
         if (used.length) {
@@ -891,6 +915,11 @@ const execute = async (userId: string, ctx: Ctx, planned: PlannedAction[], messa
         say = card.message
         done.push({ type: "WEEK_CARD", message: card.message })
       } else if (a.type === "WHAT_NOW") {
+        const own = size(a.minutes) ? null : await loadWhen(userId).then(whatNow).catch(() => null)
+        if (own) {
+          say = own
+          continue
+        }
         const now: NowDto = await getNowService(userId, { minutes: size(a.minutes) ?? null })
         const prep = now.prep.map((p) => `Tonight's prep: ${p.prepare}.`).join(" ")
         say = [now.message, prep].filter(Boolean).join(" ")
@@ -1195,6 +1224,13 @@ export const assistantChat = async (
     return null
   })
   if (managed) return managed
+
+  // "log …": kept as something that happened, by code.
+  const told = await tellChat(userId, text).catch((err) => {
+    logger.warn("Record failed:", err)
+    return null
+  })
+  if (told) return told
 
   // "Make me a plan for…": the goal planner proposes weekly targets; nothing
   // is created until the person keeps it.

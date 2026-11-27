@@ -51,6 +51,8 @@ model User {
   allyNotes           AllyNote[]
   aiCalls             AiCall[]
   lifeIndex           LifeIndexEntry[]
+  givenTexts          GivenText[]
+  entries             Entry[]
 }
 
 model Identity {
@@ -1455,4 +1457,44 @@ model ContentRead {
   reused        Int      @default(0)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+}
+
+// What someone gave Ally, word for word, so nothing is lost by how it was read.
+model GivenText {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  text      String
+  createdAt DateTime @default(now())
+
+  entries Entry[]
+
+  @@index([userId, createdAt])
+}
+
+// One thing taken from what they gave or told, of any subject (entry.rules.ts).
+// One-off things to do are ordinary Tasks instead, so they show up with the rest.
+model Entry {
+  id       String     @id @default(cuid())
+  userId   String
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceId String?
+  source   GivenText? @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  kind    String // PLAN | LOOKUP | HAPPENED
+  topic   String // the part of their life, in plain words
+  title   String
+  detail  String?
+  days    String[] @default([]) // PLAN: MON..SUN
+  time    String? // "HH:mm"
+  date    DateTime? @db.Date // due, or the day it happened
+  numbers Json? // [{ label, value, unit }], only numbers they wrote
+  quote   String?
+
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([userId, kind])
+  @@index([userId, topic])
 }

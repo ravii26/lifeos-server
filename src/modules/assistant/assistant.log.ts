@@ -8,6 +8,8 @@ import prisma from "../../lib/prisma.js"
 import { recordActivity } from "../activity/activity.service.js"
 import { logHabitService } from "../habit/habit.service.js"
 import { logProgressService } from "../progress/progress.service.js"
+import { recallChat } from "../entry/record.service.js"
+import { whenChat } from "../entry/when.service.js"
 import { dateFromKey, dayKeyInTz, localDateOnly } from "../../shared/utils/time.util.js"
 import { getUserTimezone } from "../auth/auth.repository.js"
 import {
@@ -194,6 +196,12 @@ export const logChat = async (userId: string, text: string): Promise<ChatResult 
   if (queued) return queued
   const person = await peopleChat(userId, text)
   if (person) return person
+  // "What did I do last time?" comes before the Log, so "weight … last time on bench press" isn't read as body weight.
+  // "What now?" / "what's on tomorrow?" from their own plan and the time.
+  const timely = await whenChat(userId, text)
+  if (timely) return timely
+  const recalled = await recallChat(userId, text)
+  if (recalled) return recalled
   const intent = logIntent(text)
   if (!intent) return null
   if ((intent.kind === "ENTRY" || intent.kind === "ASK") && intent.series === "weight") {

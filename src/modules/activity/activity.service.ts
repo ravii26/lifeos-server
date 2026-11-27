@@ -51,6 +51,10 @@ export type UndoPayload =
   | { kind: "ARCHIVE_HABIT"; habitId: string }
   | { kind: "ARCHIVE_PROJECT"; projectId: string }
   | { kind: "DELETE_ALLY_NOTE"; noteId: string }
+  // Take back what was just given: its text and every item read from it.
+  | { kind: "DELETE_GIVEN"; sourceId: string }
+  | { kind: "RESTORE_ENTRY"; entryId: string }
+  | { kind: "REMOVE_ENTRY"; entryId: string }
   // One chat message can create several things; one payload reverses them all.
   | { kind: "MANY"; items: UndoPayload[] }
   | { kind: "DELETE_MEMORY"; memoryId: string }
@@ -225,6 +229,15 @@ const applyUndo = async (userId: string, undo: UndoPayload): Promise<void> => {
         where: { projectId: undo.projectId, userId, status: { in: ["TODO", "IN_PROGRESS"] } },
         data: { archivedAt: new Date(), status: "CANCELLED" },
       })
+      return
+    case "DELETE_GIVEN":
+      await prisma.givenText.deleteMany({ where: { id: undo.sourceId, userId } })
+      return
+    case "RESTORE_ENTRY":
+      await prisma.entry.updateMany({ where: { id: undo.entryId, userId }, data: { archivedAt: null } })
+      return
+    case "REMOVE_ENTRY":
+      await prisma.entry.updateMany({ where: { id: undo.entryId, userId }, data: { archivedAt: new Date() } })
       return
     case "DELETE_ALLY_NOTE":
       await prisma.allyNote.deleteMany({ where: { id: undo.noteId, userId } })

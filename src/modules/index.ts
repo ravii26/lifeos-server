@@ -3,6 +3,7 @@ import authRoutes from "./auth/auth.routes.js"
 import areaRoutes from "./area/area.routes.js"
 import taskRoutes from "./task/task.routes.js"
 import stepRoutes from "./step/step.routes.js"
+import entryRoutes from "./entry/entry.routes.js"
 import tasteRoutes from "./taste/taste.routes.js"
 import numberRoutes from "./number/number.routes.js"
 import weekRoutes from "./week/week.routes.js"
@@ -54,6 +55,7 @@ router.use("/goals", goalRoutes)
 router.use("/projects", projectRoutes)
 router.use("/tasks", taskRoutes)
 router.use("/steps", stepRoutes)
+router.use("/entries", entryRoutes)
 router.use("/tastes", tasteRoutes)
 router.use("/numbers", numberRoutes)
 router.use("/week", weekRoutes)
