@@ -9,7 +9,10 @@
    - MORNING: once, at wake, when there is something today (their plans or
      due to-dos). Normal level and a normal day only. Nothing from before.
    - FREE: once, when free time starts, only when there is something to offer.
-     Normal level and a normal day only.
+     Normal level and a normal day only. It asks "Low / Okay / Good" first;
+     the phone then asks GET /now/free-pick for one thing that fits.
+   At most three unasked (MORNING, FREE) a day. Backing off when they are
+   ignored is on the phone (moment_backoff.dart), which sees what was answered.
    Silent, sick, travelling or on holiday: nothing. Reminders they set are
    separate and always come.
    ===================================================================== */
@@ -19,7 +22,7 @@ export type Proactivity = "NORMAL" | "QUIETER" | "SILENT"
 export const PROACTIVITY: Proactivity[] = ["NORMAL", "QUIETER", "SILENT"]
 
 export type AgendaKind = "MORNING" | "DUE" | "FREE"
-export type AgendaActionId = "DONE" | "SKIP"
+export type AgendaActionId = "DONE" | "SKIP" | "LOW" | "OKAY" | "GOOD"
 
 export interface AgendaItem {
   key: string // stable per day and kind, so the phone replaces instead of duplicating
@@ -108,12 +111,12 @@ export const agendaForDay = (d: AgendaDayInput): AgendaItem[] => {
     items.push({ key: `${d.dayKey}:DUE:TODOS`, kind: "DUE", dayKey: d.dayKey, atMin: freeAt ?? wake + 120, title: dueToday.length === 1 ? "Due today" : `${dueToday.length} things due today`, body: list(dueToday), actions: [] })
   }
 
-  // Free time: once, and only when there is something to offer.
+  // Free time: once, and only when there is something to offer. It asks the
+  // energy first (one tap); the answer brings one thing that fits (freepick.rules.ts).
   if (free && d.level === "NORMAL" && d.mode === "NORMAL" && !(d.busyUntilMin !== null && freeAt! < d.busyUntilMin)) {
     const planned = d.own.find((p) => !p.time)
     const picked = d.suggested.filter((b) => toMin(b.start) >= freeAt!).flatMap((b) => b.items)[0]
-    const title = planned?.title ?? picked?.title
-    if (title) {
+    if (planned ?? picked) {
       items.push({
         // A few minutes after any to-do message, so two don't arrive together.
         key: `${d.dayKey}:FREE`,
@@ -121,16 +124,27 @@ export const agendaForDay = (d: AgendaDayInput): AgendaItem[] => {
         dayKey: d.dayKey,
         atMin: freeAt! + (dueToday.length ? 10 : 0),
         title: `Free till ${fmt(sleepMin(d.blocks))}`,
-        body: planned ? `${title}${planned.detail ? ` (${planned.detail})` : ""}, if you like. Rest counts too.` : `${title}, if you like. Rest counts too.`,
-        ...(planned
-          ? { actions: [{ id: "DONE" as const, label: "Done" }, { id: "SKIP" as const, label: "Not now" }], sourceType: "ENTRY" as const, sourceId: planned.title }
-          : { actions: [{ id: "DONE" as const, label: "Done" }, { id: "SKIP" as const, label: "Not now" }], sourceType: picked!.sourceType, sourceId: picked!.sourceId, minutes: picked!.minutes, count: picked!.count }),
+        body: "How's your energy?",
+        actions: ENERGY_ACTIONS,
       })
     }
   }
 
+  // Never more than three unasked a day (plan Part I3); what they asked for always comes.
+  let unasked = 0
   return items
     .filter((i) => i.atMin > d.nowMin)
     .sort((a, b) => a.atMin - b.atMin)
+    .filter((i) => !UNASKED.has(i.kind) || ++unasked <= MAX_UNASKED)
     .slice(0, MAX_PER_DAY)
 }
+
+export const MAX_UNASKED = 3
+/** What Ally starts on its own; DUE is what they asked for. */
+export const UNASKED: ReadonlySet<AgendaKind> = new Set(["MORNING", "FREE"])
+
+const ENERGY_ACTIONS: AgendaItem["actions"] = [
+  { id: "LOW", label: "Low" },
+  { id: "OKAY", label: "Okay" },
+  { id: "GOOD", label: "Good" },
+]

@@ -5,7 +5,7 @@ import { getUserNow } from "../../lib/rag.js"
 import { dateFromKey } from "../../shared/utils/time.util.js"
 import { recordActivity } from "../activity/activity.service.js"
 import { OTHER_TOPIC, type NumberValue } from "./entry.rules.js"
-import { recall, recallAsk, recallReply, toldByCode, topicFor, type Past, type Told } from "./record.rules.js"
+import { lastFor, recall, recallAsk, recallReply, toldByCode, topicFor, STOPPED, type Past, type Told } from "./record.rules.js"
 
 /** Parts of life they already have: what they gave before, then their areas. */
 const topicsOf = async (userId: string): Promise<string[]> => {
@@ -16,7 +16,7 @@ const topicsOf = async (userId: string): Promise<string[]> => {
   return [...kept.map((k) => k.topic), ...areas.map((a) => a.name)].filter((t) => t !== OTHER_TOPIC)
 }
 
-export const keepHappened = async (userId: string, told: Told, opts: { quote: string; topic?: string | null; day?: string | null } = { quote: "" }) => {
+export const keepHappened = async (userId: string, told: Told, opts: { quote: string; topic?: string | null; day?: string | null; detail?: string | null } = { quote: "" }) => {
   const now = await getUserNow(userId)
   const day = opts.day ?? new Date(Date.parse(`${now.isoDate}T00:00:00Z`) + told.dayOffset * 86_400_000).toISOString().slice(0, 10)
   const topic = opts.topic || topicFor(told.title, await topicsOf(userId))
@@ -26,6 +26,7 @@ export const keepHappened = async (userId: string, told: Told, opts: { quote: st
       kind: "HAPPENED",
       topic,
       title: told.title,
+      detail: opts.detail ?? null,
       date: dateFromKey(day),
       numbers: told.numbers.length ? (told.numbers as unknown as { value: number }[]) : undefined,
       quote: opts.quote.slice(0, 300) || null,
@@ -64,3 +65,33 @@ export const recallChat = async (userId: string, text: string) => {
   const now = await getUserNow(userId)
   return { role: "ASSISTANT" as const, reply: recallReply(recall(subject, past), now.isoDate), actions: [], usedAi: false }
 }
+
+/**
+ * For the doing-it screen: the last time they did [about] (what they told Ally,
+ * or ticked done in the app) and where they stopped.
+ */
+export const lastForService = async (userId: string, about: string) => {
+  const now = await getUserNow(userId)
+  const [rows, done] = await Promise.all([
+    prisma.entry.findMany({
+      where: { userId, kind: "HAPPENED", archivedAt: null },
+      orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      take: 500,
+      select: { title: true, detail: true, topic: true, date: true, createdAt: true, numbers: true },
+    }),
+    // Ticked done in the app, under the same name.
+    prisma.activityEvent.findFirst({
+      where: { userId, type: { in: ["DONE", "MINIMUM"] }, undoneAt: null, title: { equals: about, mode: "insensitive" } },
+      orderBy: { at: "desc" },
+      select: { title: true, minutes: true, at: true },
+    }),
+  ])
+  const past: Past[] = rows.map((r) => ({ title: r.title, detail: r.detail, topic: r.topic, day: (r.date ?? r.createdAt).toISOString().slice(0, 10), numbers: (r.numbers as unknown as NumberValue[] | null) ?? [] }))
+  if (done?.title) past.push({ title: done.title, detail: done.minutes ? `${done.minutes} min` : null, topic: OTHER_TOPIC, day: done.at.toISOString().slice(0, 10), numbers: [] })
+  past.sort((a, b) => b.day.localeCompare(a.day))
+  return lastFor(about, past, now.isoDate)
+}
+
+/** "Where I stopped", kept as something that happened, so next time starts there. */
+export const keepStopped = (userId: string, about: string, note: string, topic?: string | null) =>
+  keepHappened(userId, { title: about, dayOffset: 0, numbers: [] }, { quote: note, topic, detail: `${STOPPED}${note}` })

@@ -1,6 +1,6 @@
 // Five invented people again: what they tell and what they ask, with no subject treated specially.
 import { describe, expect, it } from "vitest"
-import { dayWords, numbersWithUnits, recall, recallAsk, recallReply, toldByCode, topicFor, type Past } from "./record.rules.js"
+import { dayWords, lastFor, numbersWithUnits, recall, recallAsk, recallReply, toldByCode, topicFor, type Past } from "./record.rules.js"
 
 const past = (title: string, day: string, topic = "Other"): Past => ({ title, detail: null, topic, day, numbers: [] })
 
@@ -64,5 +64,26 @@ describe("asking about last time", () => {
   it("says the day plainly", () => {
     expect(dayWords("2026-11-27", "2026-11-27")).toBe("today")
     expect(dayWords("2026-11-22", "2026-11-27")).toBe("Sun 22 Nov")
+  })
+})
+
+describe("last time, when they start something", () => {
+  const p = (title: string, day: string, detail: string | null = null, topic = "Other"): Past => ({ title, detail, topic, day, numbers: [] })
+  const past = [
+    p("Song 2", "2026-11-26", "Stopped at: the chorus", "Guitar"),
+    p("Squat 30 kg x 10", "2026-11-25", null, "Gym"),
+    p("Bench press 50 kg", "2026-11-24", null, "Gym"),
+    p("Squat 27.5 kg x 10", "2026-11-20", null, "Gym"),
+  ]
+
+  it("finds the newest record of the same thing, and where they stopped", () => {
+    expect(lastFor("Squat", past, "2026-11-27")).toMatchObject({ last: "Wed 25 Nov: Squat 30 kg x 10", stoppedAt: null })
+    expect(lastFor("Song 2 practice", past, "2026-11-27")).toMatchObject({ last: "yesterday: Song 2", stoppedAt: "the chorus" })
+  })
+
+  it("says nothing rather than something wrong", () => {
+    expect(lastFor("Bench rows for back", past, "2026-11-27").last).toBeNull()
+    expect(lastFor("Read chapter 4", past, "2026-11-27").last).toBeNull()
+    expect(lastFor("", past, "2026-11-27").last).toBeNull()
   })
 })

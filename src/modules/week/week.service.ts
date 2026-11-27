@@ -5,7 +5,7 @@ import { getClock } from "../now/now.service.js"
 import { getAreasOverviewService } from "../area/area.overview.service.js"
 import { weekStartKey } from "../area/area.overview.rules.js"
 import { dateFromKey, dayKeyInTz, utcDayKey } from "../../shared/utils/time.util.js"
-import { DAY_LABELS, DayTally, lookBackMonth, routineDots, routineLine, weekKeys, weekLabel, type Dot } from "./week.rules.js"
+import { DAY_LABELS, DayTally, lookBackMonth, routineDots, routineLine, weekKeys, weekLabel, weekStory, type Dot } from "./week.rules.js"
 
 export interface WeekDto {
   weekStart: string
@@ -15,6 +15,8 @@ export interface WeekDto {
   routines: { id: string; title: string; areaId: string; dots: Dot[]; line: string }[]
   areas: { id: string; name: string; mode: string; minutes: number; plannedMinutes: number }[]
   lookBack: { month: string; totalMinutes: number; byArea: { areaId: string; name: string; minutes: number }[] } | null
+  // The week written by Ally: what moved, in words (wins only).
+  story: string[]
 }
 
 // Minutes per area per day between two days (inclusive), from everything that was done.
@@ -127,6 +129,18 @@ export const getWeekService = async (userId: string, at?: string): Promise<WeekD
     if (total > 0) lookBack = { month: back.month, totalMinutes: total, byArea }
   }
 
+  const happened = await prisma.entry.findMany({
+    where: { userId, kind: "HAPPENED", archivedAt: null, date: { gte: dateFromKey(keys[0]!), lte: dateFromKey(todayKey) } },
+    orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+    take: 200,
+    select: { topic: true, title: true },
+  })
+  const story = weekStory({
+    areas: overview.areas.map((a) => ({ name: a.name, mode: a.mode, minutes: a.minutes, days: days.filter((d) => d.done.some((x) => x.areaId === a.id)).length })),
+    routines: routines.map((r) => ({ title: r.title, done: r.dots.filter((d) => d === "DONE").length })),
+    happened,
+  })
+
   return {
     weekStart,
     label: weekLabel(weekStart),
@@ -135,5 +149,6 @@ export const getWeekService = async (userId: string, at?: string): Promise<WeekD
     routines,
     areas: overview.areas.map((a) => ({ id: a.id, name: a.name, mode: a.mode, minutes: a.minutes, plannedMinutes: a.plannedMinutes })),
     lookBack,
+    story,
   }
 }

@@ -5,6 +5,8 @@
 // DELETE /entries/:id        — remove one, with Undo.
 // GET    /entries/today      — today's planned things and the line about now.
 // POST   /entries/done       — one of them was done: kept as something that happened, with Undo.
+// GET    /entries/last       — for the doing-it screen: last time, and where they stopped.
+// POST   /entries/stopped    — "where I stopped", kept for next time, with Undo.
 
 import { Router } from "express"
 import type { Request, Response } from "express"
@@ -20,7 +22,7 @@ import { recordActivity, type UndoPayload } from "../activity/activity.service.j
 import { understand } from "./entry.ai.js"
 import { readFileText } from "./entry.file.js"
 import { uploadSaveMedia } from "../../shared/middleware/upload.middleware.js"
-import { keepHappened } from "./record.service.js"
+import { keepHappened, keepStopped, lastForService } from "./record.service.js"
 import { numbersWithUnits } from "./record.rules.js"
 import { ownToday } from "./when.service.js"
 import { DAYS, KINDS, MAX_ITEMS, MAX_TEXT, OTHER_TOPIC } from "./entry.rules.js"
@@ -126,6 +128,17 @@ router.get("/today", async (req: Request, res: Response) => sendSuccess(res, "To
 router.post("/done", async (req: Request, res: Response) => {
   const b = parse(z.object({ title: z.string().trim().min(1).max(200), topic: z.string().trim().max(60).nullish() }), req.body)
   const kept = await keepHappened(req.user!.id, { title: b.title, dayOffset: 0, numbers: numbersWithUnits(b.title) }, { quote: b.title, topic: b.topic })
+  sendSuccess(res, "Kept", { activityId: kept.activityId ?? null }, 201)
+})
+
+router.get("/last", async (req: Request, res: Response) => {
+  const q = parse(z.object({ about: z.string().trim().min(1).max(200) }), req.query)
+  sendSuccess(res, "Last time", await lastForService(req.user!.id, q.about))
+})
+
+router.post("/stopped", async (req: Request, res: Response) => {
+  const b = parse(z.object({ about: z.string().trim().min(1).max(200), note: z.string().trim().min(1, "Say where you stopped.").max(300), topic: z.string().trim().max(60).nullish() }), req.body)
+  const kept = await keepStopped(req.user!.id, b.about, b.note, b.topic)
   sendSuccess(res, "Kept", { activityId: kept.activityId ?? null }, 201)
 })
 

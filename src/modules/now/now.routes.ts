@@ -31,6 +31,7 @@ import { maybeRefreshHabitStages } from "../progress/progress.service.js"
 import { decidePileService, getPileService, parkedListService, wakeParkedService } from "./pile.service.js"
 import { dumpService } from "./dump.service.js"
 import { freeTimeService } from "./free.service.js"
+import { freePickService } from "./freepick.service.js"
 import { applyPlannedModes } from "../area/area.planned.service.js"
 import { ENERGIES, PLACES } from "./free.rules.js"
 
@@ -61,6 +62,13 @@ router.get("/free", async (req: Request, res: Response) => {
 })
 
 // GET /now?minutes=20 — the right thing for right now.
+// GET /now/free-pick?energy=LOW&index=0 — the free-time message after "Low / Okay / Good":
+// one thing with why; index walks "Something else"; past the end, rest.
+router.get("/free-pick", async (req: Request, res: Response) => {
+  const q = parse(z.object({ energy: z.enum(ENERGIES).default("OKAY"), index: z.coerce.number().int().min(0).max(50).default(0), at }), req.query)
+  sendSuccess(res, "Free time", await freePickService(req.user!.id, q))
+})
+
 router.get("/", async (req: Request, res: Response) => {
   const q = parse(z.object({ minutes: z.coerce.number().int().positive().optional(), at, smallest: z.enum(["true", "false"]).optional() }), req.query)
   const clock = await getClock(req.user!.id, q.at)

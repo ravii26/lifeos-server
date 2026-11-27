@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { DayTally, lookBackMonth, routineDots, routineLine, weekKeys, weekLabel } from "./week.rules.js"
+import { DayTally, weekStory, lookBackMonth, routineDots, routineLine, weekKeys, weekLabel } from "./week.rules.js"
 
 const keys = weekKeys("2026-11-16") // Monday 16 to Sunday 22 Nov
 const today = "2026-11-19" // Thursday
@@ -56,5 +56,26 @@ describe("looking back", () => {
   })
   it("not later in the month", () => {
     expect(lookBackMonth("2026-12-08")).toBeNull()
+  })
+})
+
+describe("the week, written by Ally", () => {
+  it("says only what moved, biggest first", () => {
+    const lines = weekStory({
+      areas: [
+        { name: "Study", mode: "PUSH", minutes: 130, days: 3 },
+        { name: "Guitar", mode: "EXPLORE", minutes: 0, days: 0 },
+        { name: "Shop", mode: "MAINTAIN", minutes: 20, days: 1 },
+        { name: "Old", mode: "REST", minutes: 30, days: 1 },
+      ],
+      routines: [{ title: "Walk", done: 4 }, { title: "Read", done: 2 }, { title: "Stretch", done: 0 }],
+      happened: [{ topic: "Shop", title: "Raj paid 500" }, { topic: "Shop", title: "Sana paid 300" }, { topic: "Other", title: "Called the bank" }],
+    })
+    expect(lines).toEqual(["Study: 2h 10 across 3 days.", "Shop: 20 min.", "Walk 4 times, Read twice.", "Shop: Raj paid 500, and 1 more.", "Called the bank."])
+    expect(lines.join(" ")).not.toMatch(/Guitar|Stretch|b0 |missed|behind/)
+  })
+
+  it("a quiet week is said kindly", () => {
+    expect(weekStory({ areas: [], routines: [], happened: [] })).toEqual(["A quiet week. Rest counts too."])
   })
 })

@@ -63,16 +63,21 @@ export const standing = (w: AreaWeek): AreaStanding => {
     const until = w.restUntilKey && w.restUntilKey > w.todayKey ? dateFromKey(w.restUntilKey) : null
     return { plannedMinutes: 0, value: 0, status: until ? `Resting until ${until.getUTCDate()} ${MONTHS[until.getUTCMonth()]}` : "Resting" }
   }
+  // Wins only, in words: what moved, never a zero, a count of days away or "of" a target not reached.
   const planned = w.weeklyMinutes ?? w.projectMinutes
   if (planned > 0) {
-    return { plannedMinutes: planned, value: Math.min(1, w.minutes / planned), status: `${span(w.minutes)} of ${span(planned)} this week` }
+    const value = Math.min(1, w.minutes / planned)
+    if (w.minutes <= 0) return { plannedMinutes: planned, value: 0, status: QUIET }
+    return { plannedMinutes: planned, value, status: w.minutes >= planned ? `${span(w.minutes)} this week. The week's plan is met` : `${span(w.minutes)} this week` }
   }
   const value = Math.min(1, w.activeDays / TARGET_DAYS[w.mode])
-  if (w.activeDays > 0) return { plannedMinutes: 0, value, status: `Active ${w.activeDays} ${w.activeDays === 1 ? "day" : "days"} this week` }
-  if (!w.lastKey) return { plannedMinutes: 0, value: 0, status: "Not started yet" }
+  if (w.activeDays > 0) return { plannedMinutes: 0, value, status: `Moved on ${w.activeDays} ${w.activeDays === 1 ? "day" : "days"} this week` }
+  if (!w.lastKey) return { plannedMinutes: 0, value: 0, status: "Ready when you are" }
   const ago = daysBetweenKeys(w.lastKey, w.todayKey)
-  return { plannedMinutes: 0, value: 0, status: ago <= 1 ? "Last touched yesterday" : `Last touched ${ago} days ago` }
+  return { plannedMinutes: 0, value: 0, status: ago <= 1 ? "Moved yesterday" : QUIET }
 }
+
+const QUIET = "Quiet lately. Two minutes is enough to start"
 
 export interface Capacity {
   neededMinutes: number

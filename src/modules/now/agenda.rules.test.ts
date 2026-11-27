@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { agendaForDay, MAX_PER_DAY, type AgendaDayInput } from "./agenda.rules.js"
+import { agendaForDay, MAX_PER_DAY, MAX_UNASKED, UNASKED, type AgendaDayInput } from "./agenda.rules.js"
 import { dayFromBasics, normalizeDay, type SuggestedBlock } from "./now.rules.js"
 
 // Wake 7:00, work 10:00–19:00, bed 23:00; the evening free time starts at 19:00.
@@ -48,12 +48,19 @@ describe("what Ally sends unasked", () => {
     expect(agendaForDay(day({ suggested })).some((i) => i.kind === "MORNING")).toBe(false)
   })
 
-  it("offers one thing when free time starts, theirs first", () => {
+  it("asks the energy when free time starts, only when there is something to offer", () => {
     const [morning, free, ...rest] = agendaForDay(day({ own: [plan("waves practice", null, "Physics")], suggested }))
     expect(morning!.kind).toBe("MORNING")
     expect(rest).toEqual([])
-    expect(free).toMatchObject({ kind: "FREE", atMin: 19 * 60, title: "Free till 11 pm", body: "waves practice, if you like. Rest counts too.", sourceType: "ENTRY", sourceId: "waves practice" })
-    expect(agendaForDay(day({ suggested }))[0]).toMatchObject({ body: "Read, if you like. Rest counts too.", sourceType: "HABIT", sourceId: "h1" })
+    expect(free).toMatchObject({ kind: "FREE", atMin: 19 * 60, title: "Free till 11 pm", body: "How's your energy?" })
+    expect(free!.actions.map((a) => a.id)).toEqual(["LOW", "OKAY", "GOOD"])
+    expect(agendaForDay(day({ suggested }))[0]).toMatchObject({ kind: "FREE", body: "How's your energy?" })
+    expect(agendaForDay(day({})).some((i) => i.kind === "FREE")).toBe(false)
+  })
+
+  it("never more than three unasked a day", () => {
+    const items = agendaForDay(day({ own: [plan("waves practice")], suggested }))
+    expect(items.filter((i) => UNASKED.has(i.kind)).length).toBeLessThanOrEqual(MAX_UNASKED)
   })
 
   it("puts today's due to-dos in one message, a little before the free-time one", () => {

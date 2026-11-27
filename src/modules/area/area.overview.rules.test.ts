@@ -39,11 +39,13 @@ describe("where an area stands", () => {
   it("against the time the person set", () => {
     const s = standing(week({ weeklyMinutes: 300, projectMinutes: 600, minutes: 130 }))
     expect(s.plannedMinutes).toBe(300)
-    expect(s.status).toBe("2h 10 of 5h this week")
+    expect(s.status).toBe("2h 10 this week")
     expect(s.value).toBeCloseTo(130 / 300)
   })
   it("falls back to its goals' weekly targets", () => {
-    expect(standing(week({ projectMinutes: 240, minutes: 60 })).status).toBe("1h of 4h this week")
+    expect(standing(week({ projectMinutes: 240, minutes: 60 })).status).toBe("1h this week")
+    expect(standing(week({ projectMinutes: 240, minutes: 240 })).status).toBe("4h this week. The week's plan is met")
+    expect(standing(week({ projectMinutes: 240, minutes: 0 })).status).toBe("Quiet lately. Two minutes is enough to start")
   })
   it("never shows more than a full spoke", () => {
     expect(standing(week({ weeklyMinutes: 60, minutes: 200 })).value).toBe(1)
@@ -51,12 +53,12 @@ describe("where an area stands", () => {
   it("with no time plan, counts days against what the mode expects", () => {
     expect(standing(week({ mode: "PUSH", activeDays: 2 })).value).toBe(0.5)
     expect(standing(week({ mode: "MAINTAIN", activeDays: 2 })).value).toBe(1)
-    expect(standing(week({ mode: "EXPLORE", activeDays: 1 })).status).toBe("Active 1 day this week")
+    expect(standing(week({ mode: "EXPLORE", activeDays: 1 })).status).toBe("Moved on 1 day this week")
   })
-  it("says when it was last touched, without blame", () => {
-    expect(standing(week({ lastKey: "2026-11-05" })).status).toBe("Last touched 9 days ago")
-    expect(standing(week({ lastKey: "2026-11-13" })).status).toBe("Last touched yesterday")
-    expect(standing(week({})).status).toBe("Not started yet")
+  it("a quiet area gets a gentle line, never a count of days away", () => {
+    expect(standing(week({ lastKey: "2026-11-05" })).status).toBe("Quiet lately. Two minutes is enough to start")
+    expect(standing(week({ lastKey: "2026-11-13" })).status).toBe("Moved yesterday")
+    expect(standing(week({})).status).toBe("Ready when you are")
   })
   it("a resting area asks for nothing", () => {
     const s = standing(week({ mode: "REST", weeklyMinutes: 300, minutes: 0, restUntilKey: "2026-12-12" }))

@@ -99,6 +99,34 @@ export const recallReply = (found: Past[], today: string): string =>
     ? "I don't have that yet. Tell me with “log …” and I'll keep it."
     : [`Last time, ${line(found[0]!, today)}.`, ...(found[1] ? [`Before that, ${line(found[1], today)}.`] : [])].join("\n")
 
+/* ---- when they start something: last time, and where they stopped ---- */
+
+export const STOPPED = "Stopped at: "
+
+/**
+ * What they did the last time they did this, and the newest "where I stopped"
+ * note, for the doing-it screen. Stricter than "last time?" in chat: a wrong
+ * "last time" on the screen is worse than none, so two of its words must
+ * match (or the only one). [past] comes newest first.
+ */
+export const lastFor = (about: string, past: Past[], today: string): { last: string | null; stoppedAt: string | null; numbers: NumberValue[] } => {
+  // Numbers stay: "Song 2" is not "Song 5".
+  const subject = [...new Set(words(about).filter((w) => (w.length > 2 || /^\d+$/.test(w)) && !ASKING.has(w)))]
+  const none = { last: null, stoppedAt: null, numbers: [] }
+  if (!subject.length) return none
+  const needed = Math.min(2, subject.length)
+  const found = past.filter((p) => p.day <= today && subject.filter((w) => words(`${p.title} ${p.topic}`).some((h) => same(w, h))).length >= needed)
+  const first = found[0]
+  if (!first) return none
+  const stop = found.find((p) => p.detail?.startsWith(STOPPED))
+  const detail = first.detail && !first.detail.startsWith(STOPPED) ? ` (${first.detail})` : ""
+  return {
+    last: `${dayWords(first.day, today)}: ${first.title}${detail}`,
+    stoppedAt: stop ? stop.detail!.slice(STOPPED.length) : null,
+    numbers: first.numbers,
+  }
+}
+
 /** The part of their life it names, when one of theirs is in the words. */
 export const topicFor = (title: string, topics: string[]): string => {
   const has = words(title)

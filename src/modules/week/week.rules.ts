@@ -88,3 +88,38 @@ export const weekLabel = (weekStart: string): string => {
     ? `${a.getUTCDate()} – ${b.getUTCDate()} ${m(b)}`
     : `${a.getUTCDate()} ${m(a)} – ${b.getUTCDate()} ${m(b)}`
 }
+
+// ---- the week, written by Ally (plan L10): wins only, in words ----
+
+export interface StoryIn {
+  areas: { name: string; mode: string; minutes: number; days: number }[]
+  routines: { title: string; done: number }[]
+  // What they told Ally happened this week, newest first.
+  happened: { topic: string; title: string }[]
+}
+
+const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`)
+
+const hm = (minutes: number): string => {
+  const m = Math.round(minutes)
+  if (m < 60) return `${m} min`
+  const h = Math.floor(m / 60)
+  return m % 60 ? `${h}h ${String(m % 60).padStart(2, "0")}` : `${h}h`
+}
+
+/** A few lines on what moved. Nothing that didn't happen is mentioned. */
+export const weekStory = (s: StoryIn): string[] => {
+  const lines: string[] = []
+  for (const a of s.areas.filter((x) => x.mode !== "REST" && x.minutes > 0).sort((x, y) => y.minutes - x.minutes)) {
+    lines.push(`${a.name}: ${hm(a.minutes)}${a.days > 1 ? ` across ${a.days} days` : ""}.`)
+  }
+  const routines = s.routines.filter((r) => r.done > 0).sort((x, y) => y.done - x.done)
+  if (routines.length) lines.push(`${routines.slice(0, 4).map((r) => `${r.title} ${times(r.done)}`).join(", ")}.`)
+  const byTopic = new Map<string, string[]>()
+  for (const h of s.happened) byTopic.set(h.topic, [...(byTopic.get(h.topic) ?? []), h.title])
+  for (const [topic, titles] of [...byTopic].slice(0, 4)) {
+    const more = titles.length - 1
+    lines.push(`${topic === "Other" ? "" : `${topic}: `}${titles[0]}${more > 0 ? `, and ${more} more` : ""}.`)
+  }
+  return lines.length ? lines.slice(0, 8) : ["A quiet week. Rest counts too."]
+}

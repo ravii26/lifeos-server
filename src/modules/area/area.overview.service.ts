@@ -7,6 +7,7 @@ import { getScheduleService } from "../now/now.service.js"
 import { addUtcDays, dateFromKey, dayKeyInTz, todayKeyInTz, utcDayKey } from "../../shared/utils/time.util.js"
 import { tasteRounds } from "../taste/taste.service.js"
 import { TASTES_KIND } from "../taste/taste.rules.js"
+import { dayWords } from "../entry/record.rules.js"
 import { capacity, itemMinutes, modeOfTier, reworking, standing, weekStartKey, type AreaMode, type Capacity } from "./area.overview.rules.js"
 import { applyPlannedModes } from "./area.planned.service.js"
 import { metricStand } from "../progress/progress.rules.js"
@@ -42,6 +43,8 @@ export interface AreaOverviewItem {
   }[]
   // The first goal's milestone line, shown under the area: "Milestone 2 of 5: … · 3 of 6 steps done".
   progressLine: string | null
+  // The newest thing they told Ally about this part of life: "Yesterday: finished chapter 3".
+  latest: string | null
   nextSteps: { id: string; title: string; minutes: number | null; dueKey: string | null; dueKind: "ON" | "BY" | null; windowFrom: string | null; windowTo: string | null; when: string | null; energy: string | null; smaller: string | null }[]
   routines: { id: string; title: string; doneThisWeek: number }[]
   // Three small tastes going in this area, or null.
@@ -178,6 +181,18 @@ export const getAreasOverviewService = async (userId: string, now: Date = new Da
   for (const s of sessions) if (s.itemId) doneAt(areaOfProject.get(s.itemId), s.at.getTime())
   for (const h of habits) for (const l of h.logs) doneAt(h.areaId, l.date.getTime())
 
+  // What they told Ally happened, for each area's "latest" line (topic named like the area).
+  const happened = await prisma.entry.findMany({
+    where: { userId, kind: "HAPPENED", archivedAt: null },
+    orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+    take: 300,
+    select: { title: true, topic: true, date: true, createdAt: true },
+  })
+  const latestFor = (name: string): string | null => {
+    const e = happened.find((h) => h.topic.toLowerCase() === name.toLowerCase())
+    return e ? `${capital(dayWords(utcDayKey(e.date ?? e.createdAt), todayKey))}: ${e.title}` : null
+  }
+
   const items: AreaOverviewItem[] = areas.map((a) => {
     const t = tallies.get(a.id)
     let minutes = 0
@@ -218,6 +233,7 @@ export const getAreasOverviewService = async (userId: string, now: Date = new Da
       status: stand.status,
       goals: goals.filter((g) => g.areaId === a.id).map(goalView),
       progressLine: goals.filter((g) => g.areaId === a.id).map((g) => progress.get(g.id)?.line).find(Boolean) ?? null,
+      latest: latestFor(a.name),
       nextSteps: open.slice(0, 3).map((x) => {
         const w = { dueKey: x.dueDate ? utcDayKey(x.dueDate) : null, dueKind: x.dueKind as "ON" | "BY" | null, windowFrom: x.windowFrom, windowTo: x.windowTo }
         // The kind is always said to the app (an older date with none reads as "by"), with the words to show.
@@ -261,3 +277,5 @@ export const getAreasOverviewService = async (userId: string, now: Date = new Da
   const freeMinutes = schedule.reduce((s, d) => s + (d.blocks ?? []).reduce((b, x) => b + (x.freeMinutes ?? 0), 0), 0)
   return { weekStart, areas: items, capacity: capacity(items, freeMinutes) }
 }
+
+const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
