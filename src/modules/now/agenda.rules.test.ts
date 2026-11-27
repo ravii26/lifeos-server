@@ -1,108 +1,90 @@
 import { describe, expect, it } from "vitest"
-import { agendaForDay, briefingBody, wrapUpBody, type AgendaDayInput } from "./agenda.rules.js"
-import type { DayBlock, SuggestedBlock } from "./now.rules.js"
+import { agendaForDay, MAX_PER_DAY, type AgendaDayInput } from "./agenda.rules.js"
+import { dayFromBasics, normalizeDay, type SuggestedBlock } from "./now.rules.js"
 
-// The founder's office day: up at 7, office 10–20:30, sleep at midnight.
-const officeDay: DayBlock[] = [
-  { block: "MORNING", start: "07:00", end: "10:00", freeMinutes: 120 },
-  { block: "OFFICE", start: "10:00", end: "20:30", freeMinutes: 0 },
-  { block: "EVENING", start: "20:30", end: "23:00", freeMinutes: 120 },
-  { block: "NIGHT", start: "23:00", end: "24:00", freeMinutes: 30 },
-]
+// Wake 7:00, work 10:00–19:00, bed 23:00; the evening free time starts at 19:00.
+const blocks = normalizeDay(dayFromBasics({ wake: "07:00", sleep: "23:00", office: { start: "10:00", end: "19:00" } }))!
 
 const suggested: SuggestedBlock[] = [
-  {
-    block: "MORNING", start: "07:00", end: "10:00", freeMinutes: 120,
-    items: [{ sourceType: "PROJECT", sourceId: "dsa", title: "DSA", minutes: 45, count: null, why: "Keeps you on pace for 6 h this week." }],
-  },
-  {
-    block: "EVENING", start: "20:30", end: "23:00", freeMinutes: 120,
-    items: [
-      { sourceType: "HABIT", sourceId: "gym", title: "Gym", minutes: 15, count: null, why: "2 of 4 this week." },
-      { sourceType: "HABIT", sourceId: "read", title: "Read", minutes: 20, count: null, why: "After dinner." },
-    ],
-  },
-]
+  { block: "EVENING", start: "19:00", end: "22:00", freeMinutes: 180, items: [{ sourceType: "HABIT", sourceId: "h1", title: "Read", minutes: 20, why: "", count: null }] },
+] as unknown as SuggestedBlock[]
+
+const plan = (title: string, time: string | null = null, topic = "Other") => ({ title, detail: null, topic, time })
 
 const day = (over: Partial<AgendaDayInput> = {}): AgendaDayInput => ({
-  dayKey: "2026-10-20",
-  weekday: 2,
-  nowMin: 6 * 60,
+  dayKey: "2026-11-27",
+  weekday: 5,
+  nowMin: -1,
   isToday: true,
-  blocks: officeDay,
-  suggested,
+  blocks,
+  suggested: [],
   mode: "NORMAL",
   level: "NORMAL",
   busyUntilMin: null,
   wrapUpAt: null,
-  due: [{ title: "Report", when: "tomorrow" }],
+  due: [],
   doneToday: [],
-  leftToday: ["English", "Read"],
+  leftToday: [],
   week: [],
+  own: [],
   ...over,
 })
 
-describe("the proactive agenda", () => {
-  it("an office day: briefing at wake, an evening nudge, wrap-up before sleep", () => {
-    const a = agendaForDay(day())
-    expect(a.map((i) => `${i.kind}@${i.atMin}`)).toEqual(["BRIEFING@420", "SLOT@1230", "WRAP_UP@1410"])
-    expect(a[1]).toMatchObject({ title: "Evening: Gym 15 min", sourceId: "gym", actions: [{ id: "DONE" }, { id: "SKIP" }] })
-    expect(a[1]!.body).toContain("Then: Read 20 min.")
+const brief = (d: AgendaDayInput) => agendaForDay(d).map((i) => `${i.atMin / 60}h ${i.kind} ${i.title}`)
+
+describe("what Ally sends unasked", () => {
+  it("is nothing when there is nothing: no briefing, wrap-up or review", () => {
+    for (let weekday = 0; weekday < 7; weekday++) expect(agendaForDay(day({ weekday }))).toEqual([])
   })
 
-  it("the briefing says the day in a few lines", () => {
-    expect(briefingBody(day())).toBe("Office 10 am–8:30 pm.\nBefore office: DSA 45 min.\nAfter: Gym 15 min, Read 20 min.\nDue tomorrow: Report.")
+  it("says their own planned things at their time, even at work", () => {
+    expect(brief(day({ level: "QUIETER", own: [plan("take medicine", "14:00"), plan("pack water bottle", "07:30")] }))).toEqual(["7.5h DUE pack water bottle", "14h DUE take medicine"])
   })
 
-  it("the morning slot is folded into the briefing, not sent twice", () => {
-    expect(agendaForDay(day()).filter((i) => i.key.endsWith("SLOT:MORNING"))).toHaveLength(0)
+  it("greets the morning with today only, when there is something today", () => {
+    const own = [plan("waves practice"), plan("pack water bottle", "07:30"), plan("call mum"), plan("water plants")]
+    const [morning] = agendaForDay(day({ own, due: [{ title: "send the form", when: "today" }] }))
+    expect(morning).toMatchObject({ kind: "MORNING", atMin: 7 * 60, title: "Good morning", body: "7:30 am pack water bottle\nwaves practice\ncall mum\nand 2 more", actions: [] })
+    expect(agendaForDay(day({ suggested })).some((i) => i.kind === "MORNING")).toBe(false)
   })
 
-  it("nothing in the person's night: quiet hours follow their own sleep and wake", () => {
-    const late = agendaForDay(day({ wrapUpAt: "01:30" }))
-    expect(late.every((i) => i.atMin >= 420 && i.atMin < 1440)).toBe(true)
-    expect(late.find((i) => i.kind === "WRAP_UP")!.atMin).toBe(1410) // their own time was outside, so the default
+  it("offers one thing when free time starts, theirs first", () => {
+    const [morning, free, ...rest] = agendaForDay(day({ own: [plan("waves practice", null, "Physics")], suggested }))
+    expect(morning!.kind).toBe("MORNING")
+    expect(rest).toEqual([])
+    expect(free).toMatchObject({ kind: "FREE", atMin: 19 * 60, title: "Free till 11 pm", body: "waves practice, if you like. Rest counts too.", sourceType: "ENTRY", sourceId: "waves practice" })
+    expect(agendaForDay(day({ suggested }))[0]).toMatchObject({ body: "Read, if you like. Rest counts too.", sourceType: "HABIT", sourceId: "h1" })
   })
 
-  it("their own evening time is used for the wrap-up when it's in their day", () => {
-    expect(agendaForDay(day({ wrapUpAt: "22:00" })).find((i) => i.kind === "WRAP_UP")!.atMin).toBe(22 * 60)
+  it("puts today's due to-dos in one message, a little before the free-time one", () => {
+    const due = [
+      { title: "order rice bags", when: "today" as const },
+      { title: "send the form", when: "today" as const },
+      { title: "tomorrow's thing", when: "tomorrow" as const },
+    ]
+    expect(brief(day({ due, suggested }))).toEqual(["7h MORNING Good morning", "19h DUE 2 things due today", "19.166666666666668h FREE Free till 11 pm"])
   })
 
-  it("only what is still ahead", () => {
-    expect(agendaForDay(day({ nowMin: 21 * 60 })).map((i) => i.kind)).toEqual(["WRAP_UP"])
+  it("quieter and busy keep only what is due", () => {
+    const own = [plan("take medicine", "14:00")]
+    for (const over of [{ level: "QUIETER" as const }, { mode: "BUSY" as const }, { busyUntilMin: 21 * 60 }]) {
+      expect(agendaForDay(day({ own, suggested, ...over })).map((i) => i.kind)).toEqual(["DUE"])
+    }
   })
 
-  it("Quieter: briefing and wrap-up only; Silent: nothing", () => {
-    expect(agendaForDay(day({ level: "QUIETER" })).map((i) => i.kind)).toEqual(["BRIEFING", "WRAP_UP"])
-    expect(agendaForDay(day({ level: "SILENT" }))).toEqual([])
+  it("silent, sick, travelling or on holiday: nothing", () => {
+    const full = { own: [plan("take medicine", "14:00")], suggested }
+    for (const over of [{ level: "SILENT" as const }, { mode: "SICK" as const }, { mode: "TRAVEL" as const }, { mode: "HOLIDAY" as const }]) expect(agendaForDay(day({ ...full, ...over }))).toEqual([])
   })
 
-  it("sick, travelling or on holiday: nothing; busy: no slot nudges", () => {
-    for (const mode of ["SICK", "TRAVEL", "HOLIDAY"] as const) expect(agendaForDay(day({ mode }))).toEqual([])
-    const busy = agendaForDay(day({ mode: "BUSY" }))
-    expect(busy.map((i) => i.kind)).toEqual(["BRIEFING", "WRAP_UP"])
-    expect(busy[0]!.body).toContain("only the smallest versions")
+  it("sends nothing already past, and never more than the limit", () => {
+    expect(agendaForDay(day({ nowMin: 20 * 60, suggested, own: [plan("early", "07:30")] }))).toEqual([])
+    const many = Array.from({ length: 20 }, (_, i) => plan(`thing ${i}`, `${String(i % 12 + 8).padStart(2, "0")}:00`))
+    expect(agendaForDay(day({ own: many, suggested })).length).toBeLessThanOrEqual(MAX_PER_DAY)
   })
 
-  it("in a meeting till 9 pm: the 8:30 pm nudge is not sent", () => {
-    expect(agendaForDay(day({ busyUntilMin: 21 * 60 })).some((i) => i.kind === "SLOT")).toBe(false)
-  })
-
-  it("wrap-up offers to move what's left, and never blames", () => {
-    expect(wrapUpBody(day())).toEqual({ body: "Nothing ticked today, and that's okay. Still open: English, Read. Move them to tomorrow?", canMove: true })
-    expect(wrapUpBody(day({ doneToday: ["DSA", "Gym"], leftToday: [] }))).toEqual({ body: "Done today: DSA, Gym. Nothing left. Rest well.", canMove: false })
-    expect(wrapUpBody(day({ isToday: false })).canMove).toBe(false)
-  })
-
-  it("Sunday adds the week review before the wrap-up", () => {
-    const sunday = agendaForDay(day({ weekday: 0, week: ["DSA: 5 of 6 h", "Applications: 8 of 10"] }))
-    const review = sunday.find((i) => i.kind === "WEEKLY_REVIEW")!
-    expect(review.atMin).toBe(1410 - 60)
-    expect(review.body).toBe("DSA: 5 of 6 h\nApplications: 8 of 10\nTap to plan next week.")
-    expect(sunday[0]!.title).toBe("Your weekend day")
-  })
-
-  it("an empty day still gets a briefing that invites, not nags", () => {
-    expect(briefingBody(day({ suggested: [], due: [] }))).toBe("Office 10 am–8:30 pm.\nNothing planned yet. Tell me what matters today.")
+  it("never uses words that make someone feel behind", () => {
+    const text = JSON.stringify(agendaForDay(day({ own: [plan("take medicine", "14:00"), plan("read")], due: [{ title: "x", when: "today" }], suggested })))
+    expect(text).not.toMatch(/missed|behind|overdue|streak|you haven|nothing ticked/i)
   })
 })

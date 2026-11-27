@@ -223,8 +223,8 @@ router.post("/stale/resolve", async (req: Request, res: Response) => {
   sendSuccess(res, "Answered", await resolveStaleService(req.user!.id, b))
 })
 
-// GET /now/agenda — what Ally says on its own today and tomorrow (briefing,
-// slot nudges, wrap-up, Sunday review). The phone schedules these.
+// GET /now/agenda — what Ally says on its own today and tomorrow (things due
+// and free time starting; agenda.rules.ts). The phone schedules these.
 router.get("/agenda", async (req: Request, res: Response) => {
   const q = parse(z.object({ at }), req.query)
   sendSuccess(res, "Agenda", await getAgendaService(req.user!.id, q.at))
@@ -236,7 +236,7 @@ router.put("/proactivity", async (req: Request, res: Response) => {
   sendSuccess(res, "Proactivity", await setProactivityService(req.user!.id, b.level as (typeof PROACTIVITY)[number]))
 })
 
-// POST /now/wrapup/move — the wrap-up's "Move to tomorrow" (undoable).
+// POST /now/wrapup/move — move open to-dos to tomorrow (undoable). Kept for older app builds.
 router.post("/wrapup/move", async (req: Request, res: Response) => {
   const q = parse(z.object({ at }), req.query)
   sendSuccess(res, "Moved", await moveLeftToTomorrowService(req.user!.id, q.at))

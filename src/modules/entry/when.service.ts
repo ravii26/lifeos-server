@@ -5,7 +5,7 @@ import { dateFromKey } from "../../shared/utils/time.util.js"
 import { getClock, getDay } from "../now/now.service.js"
 import { recall, type Past } from "./record.rules.js"
 import type { NumberValue } from "./entry.rules.js"
-import { addDays, asksNow, dayAsked, dayReply, whatNow, type Plan, type When } from "./when.rules.js"
+import { addDays, asksNow, dayAsked, dayReply, plansFor, todayView, whatNow, type Plan, type When } from "./when.rules.js"
 
 const dayOf = (d: Date) => d.toISOString().slice(0, 10)
 
@@ -37,6 +37,15 @@ export const loadWhen = async (userId: string): Promise<When> => {
   ])
   return { today: c.todayKey, nowMin: c.nowMin, blocks, plans, past, due: tasks.filter((t) => t.dueDate).map((t) => ({ title: t.title, day: dayOf(t.dueDate!) })) }
 }
+
+/** One day's planned things, for the notifications. */
+export const dayPlans = async (userId: string, date: string, isToday: boolean) => {
+  const [plans, past] = await Promise.all([loadPlans(userId), isToday ? loadPast(userId) : Promise.resolve([])])
+  return plansFor({ today: isToday ? date : "", nowMin: 0, blocks: [], plans, past, due: [] }, date)
+}
+
+/** What Today shows from their own things. */
+export const ownToday = async (userId: string) => todayView(await loadWhen(userId))
 
 /** "What now?" or "what's on tomorrow?" from their own things, or null. */
 export const whenChat = async (userId: string, text: string) => {

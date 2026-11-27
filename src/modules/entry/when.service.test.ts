@@ -10,7 +10,7 @@ vi.mock("../now/now.service.js", () => ({
   getDay: async () => normalizeDay(dayFromBasics({ wake: "07:00", sleep: "23:00", office: { start: "10:00", end: "19:00" } })),
 }))
 
-const { keptFor, whenChat } = await import("./when.service.js")
+const { dayPlans, keptFor, ownToday, whenChat } = await import("./when.service.js")
 
 type Row = { kind: string; topic: string; title: string; detail?: string | null; days?: string[]; time?: string | null; date?: string | null }
 let rows: Row[] = []
@@ -64,6 +64,33 @@ describe("one set of code, five lives", () => {
     expect(await ask("what now?")).toBeNull()
     expect(await ask("what's on tomorrow?")).toBeNull()
     expect(await ask("who should I call?")).toBeNull()
+  })
+})
+
+describe("Today", () => {
+  it("shows their planned things, marks what they said is done, and nothing at night", async () => {
+    rows = [
+      { kind: "PLAN", topic: "School", title: "pack water bottle", days: ["FRI"], time: "07:30" },
+      { kind: "PLAN", topic: "Home", title: "water plants", days: ["FRI"] },
+      { kind: "HAPPENED", topic: "School", title: "pack water bottle done", date: "2026-11-27" },
+    ]
+    at("08:00")
+    const day = await ownToday("u1")
+    expect(day.plans.map((p) => [p.title, p.done])).toEqual([["pack water bottle", true], ["water plants", false]])
+    expect(day.now).toBe("Today: water plants.")
+    at("23:10")
+    expect(await ownToday("u1")).toEqual({ night: true, now: null, plans: [] })
+  })
+})
+
+describe("the day's plans for notifications", () => {
+  it("leaves out what they said they did today, but not tomorrow's", async () => {
+    rows = [
+      { kind: "PLAN", topic: "School", title: "pack water bottle", days: ["FRI", "SAT"], time: "07:30" },
+      { kind: "HAPPENED", topic: "School", title: "pack water bottle done", date: "2026-11-27" },
+    ]
+    expect(await dayPlans("u1", "2026-11-27", true)).toEqual([])
+    expect((await dayPlans("u1", "2026-11-28", false)).map((p) => p.title)).toEqual(["pack water bottle"])
   })
 })
 

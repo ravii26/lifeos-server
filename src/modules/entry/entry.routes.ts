@@ -3,6 +3,8 @@
 // POST   /entries/save       — the checked items, with the text as given and one Undo.
 // GET    /entries            — what has been saved, by part of life.
 // DELETE /entries/:id        — remove one, with Undo.
+// GET    /entries/today      — today's planned things and the line about now.
+// POST   /entries/done       — one of them was done: kept as something that happened, with Undo.
 
 import { Router } from "express"
 import type { Request, Response } from "express"
@@ -16,6 +18,11 @@ import { dateFromKey } from "../../shared/utils/time.util.js"
 import { hhmm } from "../task/task.schema.js"
 import { recordActivity, type UndoPayload } from "../activity/activity.service.js"
 import { understand } from "./entry.ai.js"
+import { readFileText } from "./entry.file.js"
+import { uploadSaveMedia } from "../../shared/middleware/upload.middleware.js"
+import { keepHappened } from "./record.service.js"
+import { numbersWithUnits } from "./record.rules.js"
+import { ownToday } from "./when.service.js"
 import { DAYS, KINDS, MAX_ITEMS, MAX_TEXT, OTHER_TOPIC } from "./entry.rules.js"
 
 const router = Router()
@@ -35,6 +42,12 @@ router.post("/understand", async (req: Request, res: Response) => {
   const got = await understand(b.text, now.isoDate, now.weekday)
   if (!got.items.length) throw new ValidationError("I couldn't find anything to keep in that.")
   sendSuccess(res, "Read", { items: got.items.slice(0, MAX_ITEMS), byCode: got.byCode, leftOut: Math.max(0, got.items.length - MAX_ITEMS) })
+})
+
+// A PDF or photo → its words, to check and edit before they are read. The file is not stored.
+router.post("/read-file", uploadSaveMedia, async (req: Request, res: Response) => {
+  if (!req.file) throw new ValidationError("Choose a PDF or a photo.")
+  sendSuccess(res, "Read", await readFileText(req.file.buffer, req.file.mimetype))
 })
 
 const item = z.object({
@@ -106,6 +119,14 @@ router.get("/", async (req: Request, res: Response) => {
     select: { id: true, kind: true, topic: true, title: true, detail: true, days: true, time: true, date: true, numbers: true, createdAt: true },
   })
   sendSuccess(res, "Kept", { entries: rows.map((r) => ({ ...r, date: r.date ? r.date.toISOString().slice(0, 10) : null })) })
+})
+
+router.get("/today", async (req: Request, res: Response) => sendSuccess(res, "Today", await ownToday(req.user!.id)))
+
+router.post("/done", async (req: Request, res: Response) => {
+  const b = parse(z.object({ title: z.string().trim().min(1).max(200), topic: z.string().trim().max(60).nullish() }), req.body)
+  const kept = await keepHappened(req.user!.id, { title: b.title, dayOffset: 0, numbers: numbersWithUnits(b.title) }, { quote: b.title, topic: b.topic })
+  sendSuccess(res, "Kept", { activityId: kept.activityId ?? null }, 201)
 })
 
 router.delete("/:id", async (req: Request, res: Response) => {

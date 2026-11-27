@@ -1,8 +1,7 @@
 /* =====================================================================
-   The proactive agenda (ADR 0027): today's and tomorrow's briefing, slot
-   nudges, wrap-up and Sunday review, built from the same plan as Now and
-   Plan. The phone fetches this and schedules it as local notifications,
-   so it works without push, on the free server, and offline once fetched.
+   The agenda: today's and tomorrow's messages Ally sends unasked (agenda.rules.ts).
+   The phone fetches this and schedules them as local notifications, so it
+   works without push, on the free server, and offline once fetched.
    ===================================================================== */
 import { savesWeekLineService } from "../guide/saves.batch.service.js"
 import type { ActivitySource } from "@prisma/client"
@@ -13,6 +12,7 @@ import { agendaForDay, PROACTIVITY, wakeMin, type AgendaDayInput, type AgendaIte
 import { formatAmount } from "./brain.rules.js"
 import { mondayOf, weeklyTargets } from "./brain.service.js"
 import { suggestDay, type DayBlock, type Mode } from "./now.rules.js"
+import { dayPlans } from "../entry/when.service.js"
 import { getClock, getDay, getMode, lastActiveGapDays, loadCandidates, type Clock } from "./now.service.js"
 
 export interface AgendaDto {
@@ -84,12 +84,13 @@ const dayInput = async (
 ): Promise<AgendaDayInput> => {
   const busyUntilMin =
     o.busyUntil && o.busyUntil.getTime() > c.now.getTime() ? Math.round((o.busyUntil.getTime() - localDayStartMs(c.todayKey, c.tz)) / 60_000) : null
-  const [gapDays, candidates, due, done, week] = await Promise.all([
+  const [gapDays, candidates, due, done, week, own] = await Promise.all([
     lastActiveGapDays(userId, c),
     loadCandidates(userId, c, { ahead: true }),
     dueSoon(userId, c),
     o.isToday ? doneOn(userId, c) : Promise.resolve([]),
     c.weekday === 0 ? weekLines(userId, c) : Promise.resolve([]),
+    dayPlans(userId, c.todayKey, o.isToday),
   ])
   const suggested = suggestDay({
     nowMin: Math.max(c.nowMin, busyUntilMin ?? -1),
@@ -118,6 +119,7 @@ const dayInput = async (
     doneToday: done,
     leftToday: o.isToday ? left : [],
     week,
+    own,
   }
 }
 

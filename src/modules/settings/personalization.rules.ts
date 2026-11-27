@@ -43,7 +43,7 @@ export const wantsAdvice = (focus: Focus): boolean => focus !== "REMEMBER" && fo
 // ---- setting them by saying so ---------------------------------------------------
 // Short, exact phrases only (code-first, plan 16 §9b). Anything longer goes to the AI as before.
 
-// How much Ally starts on its own (ADR 0027): everything, briefing + wrap-up only, or only the reminders they set.
+// How much Ally starts on its own (ADR 0027): everything, only what is due, or only the reminders they set.
 export type Proactivity = "NORMAL" | "QUIETER" | "SILENT"
 
 export interface PreferenceIntent {
@@ -77,9 +77,9 @@ export const preferenceIntent = (text: string): PreferenceIntent | null => {
 }
 
 export const preferenceReply = (p: PreferenceIntent): string => {
-  if (p.proactivity === "QUIETER") return "Okay. Just the morning briefing, the evening wrap-up and the Sunday review. Your reminders still come."
+  if (p.proactivity === "QUIETER") return "Okay. Only things that are due. Your reminders still come."
   if (p.proactivity === "SILENT") return "Okay. I'll stay quiet and only send the reminders you set. Say \"message me normally\" to turn the rest back on."
-  if (p.proactivity === "NORMAL") return "Okay. Briefing, nudges, follow-ups and the wrap-up are back on."
+  if (p.proactivity === "NORMAL") return "Okay. Things that are due, one message when your free time starts, and follow-ups are back on."
   if (p.directness === "DIRECT") return "Okay. I'll say it straight. Tell me if it's too much and I'll ease off."
   if (p.directness === "GENTLE") return "Okay. I'll go gently, and I'll only suggest, never push."
   if (p.directness === "BALANCED") return "Okay. Back to my usual way of talking."

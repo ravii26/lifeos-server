@@ -91,6 +91,19 @@ export const whatNow = (w: When): string | null => {
   return null
 }
 
+/** The day's planned things; for today, without what they said they did. */
+export const plansFor = (w: When, date: string): Plan[] => plansOn(w.plans, date).filter((p) => date !== w.today || !doneToday(p, w))
+
+/** For Today: today's planned things, and the line about this moment. Nothing at night. */
+export const todayView = (w: When) => {
+  const night = nightOf(w.blocks, w.nowMin) !== null
+  return {
+    night,
+    now: night ? null : whatNow(w),
+    plans: night ? [] : plansOn(w.plans, w.today).map((p) => ({ title: p.title, detail: p.detail, topic: p.topic, time: p.time, done: doneToday(p, w) })),
+  }
+}
+
 /* ---- "what's on tomorrow?" ---- */
 
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]

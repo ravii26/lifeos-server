@@ -44,6 +44,7 @@ import { asDirectness, asFocus, wantsAdvice } from "../settings/personalization.
 import { areaIdleDays, mondayOf, savesToday, skipsOf, weeklyTargets } from "./brain.service.js"
 import { activeHolds } from "./hold.service.js"
 import { blockForWindow, kindOf, whenAllows, whenAllowsAhead } from "../step/when.rules.js"
+import { nightOf } from "../entry/when.rules.js"
 
 const WEEKDAY_CODES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
 const PRIORITY_RANK = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 } as const
@@ -342,6 +343,12 @@ export const getNowService = async (userId: string, opts: { minutes?: number | n
     return {
       kind: "REST", mode, block: blockAt(blocks, c.nowMin).block, availableMinutes: 0, smaller: false, freshStart: false, welcomeBack: false,
       message: `You're busy until ${until}. I'll have the next thing ready then.`, options: [], moved: 0, prep: [], focus: null, advice: null, season,
+    }
+  }
+  if (!opts.minutes && nightOf(blocks, c.nowMin)) {
+    return {
+      kind: "REST", mode, block: "NIGHT", availableMinutes: 0, smaller: false, freshStart: false, welcomeBack: false,
+      message: "It's your night. Sleep is the thing to do now.", options: [], moved: 0, prep: [], focus: null, advice: null, season,
     }
   }
   const moved = gapDays >= 14 ? await moveOverdueToThisWeek(userId, c) : 0

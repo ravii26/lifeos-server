@@ -1,23 +1,25 @@
 /* =====================================================================
-   The proactive agenda (plan 16 §3, ADR 0027): what Ally says on its own
-   today, and when. Pure code and templates, no AI, so it keeps working
-   when the AI is down and costs nothing.
+   What Ally says without being asked (ALLY.md: the moments, replacing the
+   briefing, slot nudges, wrap-up and Sunday review of ADR 0027). Pure code
+   and templates, no AI.
 
-   - Briefing at wake time: the day in up to four lines.
-   - Slot nudges at the start of each free part of the day that has
-     something planned (Normal only).
-   - Wrap-up before sleep: what got done, what's left, "move it to tomorrow?".
-   - Sunday review before the wrap-up.
-   Quiet hours are the person's own night (sleep → wake). Sick, travel and
-   holiday send nothing; busy keeps only the briefing and wrap-up.
+   - DUE: their own planned things, at the time they gave. They asked, so
+     these come even at work or late, and on a busy day.
+   - DUE (to-dos): one message for today's dated to-dos, when free time starts.
+   - MORNING: once, at wake, when there is something today (their plans or
+     due to-dos). Normal level and a normal day only. Nothing from before.
+   - FREE: once, when free time starts, only when there is something to offer.
+     Normal level and a normal day only.
+   Silent, sick, travelling or on holiday: nothing. Reminders they set are
+   separate and always come.
    ===================================================================== */
 import { toMin, type Block, type DayBlock, type Mode, type SuggestedBlock } from "./now.rules.js"
 
 export type Proactivity = "NORMAL" | "QUIETER" | "SILENT"
 export const PROACTIVITY: Proactivity[] = ["NORMAL", "QUIETER", "SILENT"]
 
-export type AgendaKind = "BRIEFING" | "SLOT" | "WRAP_UP" | "WEEKLY_REVIEW"
-export type AgendaActionId = "DONE" | "SKIP" | "MOVE_LEFT"
+export type AgendaKind = "MORNING" | "DUE" | "FREE"
+export type AgendaActionId = "DONE" | "SKIP"
 
 export interface AgendaItem {
   key: string // stable per day and kind, so the phone replaces instead of duplicating
@@ -27,8 +29,8 @@ export interface AgendaItem {
   title: string
   body: string
   actions: { id: AgendaActionId; label: string }[]
-  // The thing DONE / SKIP answer (slot nudges).
-  sourceType?: "TASK" | "HABIT" | "PROJECT"
+  // The thing DONE / SKIP answer. ENTRY = one of their own planned things.
+  sourceType?: "TASK" | "HABIT" | "PROJECT" | "ENTRY"
   sourceId?: string
   minutes?: number
   count?: number | null
@@ -48,21 +50,12 @@ export interface AgendaDayInput {
   due: { title: string; when: "today" | "tomorrow" }[]
   doneToday: string[]
   leftToday: string[]
-  week: string[] // lines for the Sunday review
+  week: string[]
+  // Their own planned things for the day, without those already done.
+  own: { title: string; detail: string | null; topic: string; time: string | null }[]
 }
 
-export const MAX_SLOTS = 3
 export const MAX_PER_DAY = 8
-const MERGE_WITHIN = 30 // a slot this close to the briefing or wrap-up is folded into it
-
-const BLOCK_NAME: Record<Block, string> = {
-  MORNING: "Morning",
-  COMMUTE: "Commute",
-  OFFICE: "Office",
-  GYM: "Gym",
-  EVENING: "Evening",
-  NIGHT: "Tonight",
-}
 
 const fmt = (m: number): string => {
   const h = Math.floor(m / 60) % 24
@@ -70,8 +63,6 @@ const fmt = (m: number): string => {
   const h12 = h % 12 === 0 ? 12 : h % 12
   return `${h12}${mm ? `:${String(mm).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`
 }
-
-const itemLine = (i: { title: string; minutes: number }) => (i.minutes > 0 ? `${i.title} ${i.minutes} min` : i.title)
 
 const list = (xs: string[], max = 3): string => {
   const shown = xs.slice(0, max)
@@ -82,115 +73,64 @@ const list = (xs: string[], max = 3): string => {
 export const wakeMin = (blocks: DayBlock[]): number => (blocks.length ? toMin(blocks[0]!.start) : 7 * 60)
 export const sleepMin = (blocks: DayBlock[]): number => (blocks.length ? toMin(blocks[blocks.length - 1]!.end) : 23 * 60)
 
-// "Office 10 am–8:30 pm. Before office: DSA 45 min, water. After: gym 15 min,
-// read 20 min. Due today: report."
-export const briefingBody = (d: AgendaDayInput): string => {
-  const office = d.blocks.find((b) => b.block === "OFFICE")
-  const lines: string[] = []
-  if (office) lines.push(`Office ${fmt(toMin(office.start))}–${fmt(toMin(office.end))}.`)
-  if (d.mode === "BUSY") lines.push("Busy week: only the smallest versions.")
-  const officeStart = office ? toMin(office.start) : Infinity
-  const before = d.suggested.filter((b) => toMin(b.start) < officeStart).flatMap((b) => b.items.map(itemLine))
-  const after = d.suggested.filter((b) => toMin(b.start) >= officeStart).flatMap((b) => b.items.map(itemLine))
-  if (office) {
-    if (before.length) lines.push(`Before office: ${list(before)}.`)
-    if (after.length) lines.push(`After: ${list(after)}.`)
-  } else if (before.length) {
-    lines.push(`Today: ${list(before, 4)}.`)
-  }
-  const dueToday = d.due.filter((x) => x.when === "today").map((x) => x.title)
-  const dueTomorrow = d.due.filter((x) => x.when === "tomorrow").map((x) => x.title)
-  if (dueToday.length) lines.push(`Due today: ${list(dueToday, 2)}.`)
-  else if (dueTomorrow.length) lines.push(`Due tomorrow: ${list(dueTomorrow, 2)}.`)
-  if (lines.length === (office ? 1 : 0) + (d.mode === "BUSY" ? 1 : 0)) lines.push("Nothing planned yet. Tell me what matters today.")
-  return lines.slice(0, 4).join("\n")
-}
+/** When their free time starts: the evening, else the night. */
+const freeStart = (blocks: DayBlock[]): DayBlock | null => blocks.find((b) => b.block === "EVENING" && b.freeMinutes >= 15) ?? blocks.find((b) => b.block === "NIGHT" && b.freeMinutes >= 15) ?? null
 
-export const wrapUpBody = (d: AgendaDayInput): { body: string; canMove: boolean } => {
-  if (!d.isToday) return { body: "See what got done today and move what's left to tomorrow.", canMove: false }
-  const done = d.doneToday.length
-    ? `Done today: ${list(d.doneToday)}.`
-    : "Nothing ticked today, and that's okay."
-  if (!d.leftToday.length) return { body: `${done} Nothing left. Rest well.`, canMove: false }
-  return { body: `${done} Still open: ${list(d.leftToday)}. Move ${d.leftToday.length === 1 ? "it" : "them"} to tomorrow?`, canMove: true }
-}
+const own = (topic: string, detail: string | null): string => [detail, topic === "Other" ? "" : topic].filter(Boolean).join(" · ")
 
 export const agendaForDay = (d: AgendaDayInput): AgendaItem[] => {
   if (d.level === "SILENT" || d.mode === "SICK" || d.mode === "TRAVEL" || d.mode === "HOLIDAY" || !d.blocks.length) return []
+  const done = (title: string) => ({ actions: [{ id: "DONE" as const, label: "Done" }], sourceType: "ENTRY" as const, sourceId: title })
+
+  // Things with a time of their own, at that time.
+  const items: AgendaItem[] = d.own
+    .filter((p) => p.time)
+    .slice(0, MAX_PER_DAY - 2)
+    .map((p) => ({ key: `${d.dayKey}:DUE:${p.time}:${p.title}`, kind: "DUE", dayKey: d.dayKey, atMin: toMin(p.time!), title: p.title, body: own(p.topic, p.detail), ...done(p.title) }))
+
   const wake = wakeMin(d.blocks)
-  const sleep = sleepMin(d.blocks)
-  // Quiet hours are the person's own night: nothing before waking or after sleep.
-  const awake = (m: number) => m >= wake && m < sleep
-  const items: AgendaItem[] = []
+  const free = freeStart(d.blocks)
+  const freeAt = free ? toMin(free.start) : null
 
-  items.push({
-    key: `${d.dayKey}:BRIEFING`,
-    kind: "BRIEFING",
-    dayKey: d.dayKey,
-    atMin: wake,
-    title: d.weekday === 0 || d.weekday === 6 ? "Your weekend day" : "Your day",
-    body: briefingBody(d),
-    actions: [],
-  })
+  const dueToday = d.due.filter((x) => x.when === "today").map((x) => x.title)
 
-  const own = d.wrapUpAt ? toMin(d.wrapUpAt) : null
-  const wrapAt = own !== null && awake(own) ? own : Math.max(wake + 60, sleep - 30)
-  const wrap = wrapUpBody(d)
-  items.push({
-    key: `${d.dayKey}:WRAP_UP`,
-    kind: "WRAP_UP",
-    dayKey: d.dayKey,
-    atMin: wrapAt,
-    title: "Wrap up today",
-    body: wrap.body,
-    actions: wrap.canMove ? [{ id: "MOVE_LEFT", label: "Move to tomorrow" }] : [],
-  })
-
-  if (d.weekday === 0) {
-    items.push({
-      key: `${d.dayKey}:WEEKLY_REVIEW`,
-      kind: "WEEKLY_REVIEW",
-      dayKey: d.dayKey,
-      atMin: Math.max(wake + 60, wrapAt - 60),
-      title: "Your week",
-      body: d.week.length ? `${d.week.slice(0, 3).join("\n")}\nTap to plan next week.` : "Tap to look back at the week and plan the next one.",
-      actions: [],
-    })
+  // The morning card: today in a few lines. Never yesterday, numbers or a backlog.
+  if (d.level === "NORMAL" && d.mode === "NORMAL" && !(d.busyUntilMin !== null && wake < d.busyUntilMin)) {
+    const lines = [...d.own].sort((a, b) => (a.time ?? "99:99").localeCompare(b.time ?? "99:99")).map((p) => (p.time ? `${fmt(toMin(p.time))} ${p.title}` : p.title))
+    if (dueToday.length) lines.push(`Due: ${list(dueToday, 2)}`)
+    if (lines.length) {
+      const more = lines.length - 3
+      items.push({ key: `${d.dayKey}:MORNING`, kind: "MORNING", dayKey: d.dayKey, atMin: wake, title: "Good morning", body: [...lines.slice(0, 3), ...(more > 0 ? [`and ${more} more`] : [])].join("\n"), actions: [] })
+    }
   }
 
-  // Slot nudges: Normal only, never while busy, at most three, never right
-  // next to the briefing or wrap-up (those already say it).
-  if (d.level === "NORMAL" && d.mode === "NORMAL") {
-    let slots = 0
-    for (const b of d.suggested) {
-      const at = toMin(b.start)
-      const first = b.items[0]
-      if (!first || slots >= MAX_SLOTS) continue
-      if (Math.abs(at - wake) < MERGE_WITHIN || Math.abs(at - wrapAt) < MERGE_WITHIN) continue
-      if (d.busyUntilMin !== null && at < d.busyUntilMin) continue
-      const rest = b.items.slice(1).map(itemLine)
+  if (dueToday.length) {
+    items.push({ key: `${d.dayKey}:DUE:TODOS`, kind: "DUE", dayKey: d.dayKey, atMin: freeAt ?? wake + 120, title: dueToday.length === 1 ? "Due today" : `${dueToday.length} things due today`, body: list(dueToday), actions: [] })
+  }
+
+  // Free time: once, and only when there is something to offer.
+  if (free && d.level === "NORMAL" && d.mode === "NORMAL" && !(d.busyUntilMin !== null && freeAt! < d.busyUntilMin)) {
+    const planned = d.own.find((p) => !p.time)
+    const picked = d.suggested.filter((b) => toMin(b.start) >= freeAt!).flatMap((b) => b.items)[0]
+    const title = planned?.title ?? picked?.title
+    if (title) {
       items.push({
-        key: `${d.dayKey}:SLOT:${b.block}`,
-        kind: "SLOT",
+        // A few minutes after any to-do message, so two don't arrive together.
+        key: `${d.dayKey}:FREE`,
+        kind: "FREE",
         dayKey: d.dayKey,
-        atMin: at,
-        title: `${BLOCK_NAME[b.block]}: ${itemLine(first)}`,
-        body: [first.why, rest.length ? `Then: ${list(rest)}.` : ""].filter(Boolean).join("\n"),
-        actions: [
-          { id: "DONE", label: "Done" },
-          { id: "SKIP", label: "Not now" },
-        ],
-        sourceType: first.sourceType,
-        sourceId: first.sourceId,
-        minutes: first.minutes,
-        count: first.count,
+        atMin: freeAt! + (dueToday.length ? 10 : 0),
+        title: `Free till ${fmt(sleepMin(d.blocks))}`,
+        body: planned ? `${title}${planned.detail ? ` (${planned.detail})` : ""}, if you like. Rest counts too.` : `${title}, if you like. Rest counts too.`,
+        ...(planned
+          ? { actions: [{ id: "DONE" as const, label: "Done" }, { id: "SKIP" as const, label: "Not now" }], sourceType: "ENTRY" as const, sourceId: planned.title }
+          : { actions: [{ id: "DONE" as const, label: "Done" }, { id: "SKIP" as const, label: "Not now" }], sourceType: picked!.sourceType, sourceId: picked!.sourceId, minutes: picked!.minutes, count: picked!.count }),
       })
-      slots++
     }
   }
 
   return items
-    .filter((i) => awake(i.atMin) && i.atMin > d.nowMin)
+    .filter((i) => i.atMin > d.nowMin)
     .sort((a, b) => a.atMin - b.atMin)
     .slice(0, MAX_PER_DAY)
 }

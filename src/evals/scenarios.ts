@@ -1134,7 +1134,7 @@ export const scenarios: Scenario[] = [
   // ---- Phase C: what Ally says on its own, and talking like a person (ADR 0027) ----------
   {
     id: "C1",
-    name: "A whole week: briefing at wake, evening nudge, wrap-up before sleep, Sunday review; sick day silent",
+    name: "A whole week: only due things and one free-time message, no briefing or wrap-up; sick day silent",
     status: "ready",
     async run({ api }) {
       await api("put", "/now/basics", { wake: "07:00", sleep: "00:00", officeDays: [1, 2, 3, 4, 5], office: { start: "10:00", end: "20:30" } })
@@ -1152,14 +1152,9 @@ export const scenarios: Scenario[] = [
         const r = await api("get", `/now/agenda?at=${key}T06:00`)
         if (r.status !== 200) return `agenda ${key}: HTTP ${r.status}`
         const items = (r.body.data.items as any[]).filter((i) => i.dayKey === key)
-        const kinds = items.map((i) => i.kind)
-        const weekend = d >= 5
-        if (kinds[0] !== "BRIEFING") return `${key}: first is ${kinds[0]}`
-        if (!kinds.includes("WRAP_UP")) return `${key}: no wrap-up (${kinds.join(",")})`
-        if (!weekend && !/Office 10 am–8:30 pm/.test(items[0].body)) return `${key}: briefing was "${items[0].body}"`
-        if (!weekend && !/DSA/.test(items[0].body)) return `${key}: briefing misses the DSA session: "${items[0].body}"`
-        if (weekend !== (items[0].title === "Your weekend day")) return `${key}: title "${items[0].title}"`
-        if ((d === 6) !== kinds.includes("WEEKLY_REVIEW")) return `${key}: Sunday review ${kinds.includes("WEEKLY_REVIEW") ? "on a weekday" : "missing"}`
+        const other = items.filter((i) => i.kind !== "DUE" && i.kind !== "FREE")
+        if (other.length) return `${key}: still sends ${other.map((i) => i.kind).join(",")}`
+        if (items.filter((i) => i.kind === "FREE").length > 1) return `${key}: more than one free-time message`
         // Nothing in the night (before 7 am or after midnight IST).
         for (const i of items) {
           if (i.atMin < 7 * 60 || i.atMin >= 24 * 60) return `${key}: ${i.kind} at minute ${i.atMin} is in the night`

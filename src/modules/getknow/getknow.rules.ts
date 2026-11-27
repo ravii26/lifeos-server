@@ -40,7 +40,7 @@ export const QUESTIONS: KnowQuestion[] = [
   {
     id: "sleep",
     text: "And when do you usually go to sleep?",
-    why: "So the evening wrap-up comes at the right time.",
+    why: "So Ally knows when your evening is.",
     options: ["Before 10", "10 to 11", "11 to 12", "12 to 1", "After 1"],
     allowText: true,
     hint: "Or type a time, like 11:30",
