@@ -22,7 +22,7 @@ import { recordActivity, type UndoPayload } from "../activity/activity.service.j
 import { understand } from "./entry.ai.js"
 import { readFileText } from "./entry.file.js"
 import { uploadSaveMedia } from "../../shared/middleware/upload.middleware.js"
-import { keepHappened, keepStopped, lastForService } from "./record.service.js"
+import { bestAfter, keepHappened, keepStopped, lastForService } from "./record.service.js"
 import { numbersWithUnits } from "./record.rules.js"
 import { ownToday } from "./when.service.js"
 import { DAYS, KINDS, MAX_ITEMS, MAX_TEXT, OTHER_TOPIC } from "./entry.rules.js"
@@ -127,8 +127,11 @@ router.get("/today", async (req: Request, res: Response) => sendSuccess(res, "To
 
 router.post("/done", async (req: Request, res: Response) => {
   const b = parse(z.object({ title: z.string().trim().min(1).max(200), topic: z.string().trim().max(60).nullish() }), req.body)
-  const kept = await keepHappened(req.user!.id, { title: b.title, dayOffset: 0, numbers: numbersWithUnits(b.title) }, { quote: b.title, topic: b.topic })
-  sendSuccess(res, "Kept", { activityId: kept.activityId ?? null }, 201)
+  const numbers = numbersWithUnits(b.title)
+  const kept = await keepHappened(req.user!.id, { title: b.title, dayOffset: 0, numbers }, { quote: b.title, topic: b.topic })
+  // "New best: 32.5 kg." when it is one; the app says it once.
+  const best = await bestAfter(req.user!.id, b.title, numbers, kept.id).catch(() => null)
+  sendSuccess(res, "Kept", { activityId: kept.activityId ?? null, best }, 201)
 })
 
 router.get("/last", async (req: Request, res: Response) => {

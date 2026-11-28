@@ -6,7 +6,7 @@ import { meaningHits } from "../search/life-index.js"
 import { dateFromKey } from "../../shared/utils/time.util.js"
 import { recordActivity } from "../activity/activity.service.js"
 import { OTHER_TOPIC, type NumberValue } from "./entry.rules.js"
-import { lastFor, recall, recallAsk, recallReply, toldByCode, toldPlainly, topicFor, STOPPED, type Past, type Told } from "./record.rules.js"
+import { lastFor, newBest, recall, steady, recallAsk, recallReply, toldByCode, toldPlainly, topicFor, STOPPED, type Past, type Told } from "./record.rules.js"
 
 /** Parts of life they already have: what they gave before, then their areas. */
 const topicsOf = async (userId: string): Promise<string[]> => {
@@ -98,7 +98,20 @@ export const lastForService = async (userId: string, about: string) => {
   const past: Past[] = rows.map((r) => ({ title: r.title, detail: r.detail, topic: r.topic, day: (r.date ?? r.createdAt).toISOString().slice(0, 10), numbers: (r.numbers as unknown as NumberValue[] | null) ?? [] }))
   if (done?.title) past.push({ title: done.title, detail: done.minutes ? `${done.minutes} min` : null, topic: OTHER_TOPIC, day: done.at.toISOString().slice(0, 10), numbers: [] })
   past.sort((a, b) => b.day.localeCompare(a.day))
-  return lastFor(about, past, now.isoDate)
+  return { ...lastFor(about, past, now.isoDate), steady: steady(about, past, now.isoDate) }
+}
+
+/** After keeping one more: a new best, when it is one. */
+export const bestAfter = async (userId: string, title: string, numbers: NumberValue[], keptId: string): Promise<string | null> => {
+  if (!numbers.length) return null
+  const rows = await prisma.entry.findMany({
+    where: { userId, kind: "HAPPENED", archivedAt: null, id: { not: keptId } },
+    orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+    take: 500,
+    select: { title: true, detail: true, topic: true, date: true, createdAt: true, numbers: true },
+  })
+  const past: Past[] = rows.map((r) => ({ title: r.title, detail: r.detail, topic: r.topic, day: (r.date ?? r.createdAt).toISOString().slice(0, 10), numbers: (r.numbers as unknown as NumberValue[] | null) ?? [] }))
+  return newBest({ title, numbers }, past)
 }
 
 /** "Where I stopped", kept as something that happened, so next time starts there. */

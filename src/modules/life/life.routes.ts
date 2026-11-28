@@ -11,6 +11,8 @@
 // POST /life/still-want/:goalId  — KEEP | REST | LET_GO
 // POST /life/fade/:habitId       — a routine that runs by itself: no more reminders
 // POST /life/lighter             — yes to a lighter week
+// POST /life/routine/propose      — a new day in one sentence: what it would be, honestly (nothing saved)
+// POST /life/routine/apply        — "Use this": the day (or its first step) and the planned things, one Undo
 // Every change returns an Undo id.
 
 import { Router } from "express"
@@ -20,6 +22,8 @@ import { authenticate } from "../../shared/middleware/auth.middleware.js"
 import { sendSuccess } from "../../shared/utils/response.util.js"
 import { ValidationError } from "../../shared/utils/errors.util.js"
 import { proposeTries } from "./life.ai.js"
+import { applyRoutine, proposeRoutine } from "./routine.service.js"
+import { DAYS } from "../entry/entry.rules.js"
 import { applyLighter, decideTry, fadeHabit, ideaAction, keepRule, keepWin, lifeView, parkIdea, setVision, startTry, stillWantAnswer } from "./life.service.js"
 
 const router = Router()
@@ -84,6 +88,25 @@ router.post("/still-want/:goalId", async (req: Request, res: Response) => {
 })
 
 router.post("/fade/:habitId", async (req: Request, res: Response) => sendSuccess(res, "Done", await fadeHabit(req.user!.id, String(req.params.habitId))))
+
+router.post("/routine/propose", async (req: Request, res: Response) => {
+  const b = parse(z.object({ text: z.string().trim().min(6, "Say the new day with its times.").max(4000) }), req.body)
+  sendSuccess(res, "Your new day", await proposeRoutine(req.user!.id, b.text))
+})
+
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+router.post("/routine/apply", async (req: Request, res: Response) => {
+  const b = parse(
+    z.object({
+      text: z.string().trim().min(1).max(4000),
+      wake: hhmm,
+      lightsOut: hhmm,
+      items: z.array(z.object({ title: z.string().trim().min(1).max(200), time: hhmm.nullish(), days: z.array(z.enum(DAYS)).max(7), topic: z.string().max(60).nullish(), quote: z.string().max(300).nullish() })).max(30),
+    }),
+    req.body,
+  )
+  sendSuccess(res, "Set", await applyRoutine(req.user!.id, { ...b, items: b.items.map((i) => ({ ...i, time: i.time ?? null, topic: i.topic ?? "Routine", quote: i.quote ?? "" })) }))
+})
 
 router.post("/lighter", async (req: Request, res: Response) => sendSuccess(res, "Done", await applyLighter(req.user!.id)))
 

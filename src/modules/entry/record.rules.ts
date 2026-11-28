@@ -154,6 +154,39 @@ export const lastFor = (about: string, past: Past[], today: string): { last: str
   }
 }
 
+/* ---- bests and plateaus, for anything with numbers (plan F2, GY3, GY10) ---- */
+
+// The number that says how much: the first with a unit that isn't a count of
+// reps, sets or times ("30 kg x 10" → 30 kg), else the first number.
+const measure = (n: NumberValue[]): NumberValue | undefined => n.find((x) => x.unit && !/^(reps?|sets?|times)$/i.test(x.unit)) ?? n[0]
+
+// Records of the same thing: their words (not their numbers) mostly meet.
+const sameThing = (title: string, p: Past): boolean => {
+  const subject = [...new Set(words(title).filter((w) => w.length > 2 && !/\d/.test(w) && !ASKING.has(w)))]
+  if (!subject.length) return false
+  const has = words(`${p.title} ${p.topic}`)
+  return subject.filter((w) => has.some((h) => same(w, h))).length >= Math.min(2, subject.length)
+}
+
+/** "New best: 32.5 kg." when this beats every earlier record of the same thing (at least two before it). */
+export const newBest = (now: { title: string; numbers: NumberValue[] }, past: Past[]): string | null => {
+  const m = measure(now.numbers)
+  if (!m) return null
+  const before = past.filter((p) => sameThing(now.title, p)).map((p) => measure(p.numbers)).filter((x): x is NumberValue => !!x && x.unit === m.unit)
+  if (before.length < 2) return null
+  return m.value > Math.max(...before.map((x) => x.value)) ? `New best: ${m.value}${m.unit ? ` ${m.unit}` : ""}.` : null
+}
+
+/** Said once on the doing-it screen when the same number has held for 2+ weeks: an idea, never a judgement. */
+export const steady = (about: string, past: Past[], today: string): string | null => {
+  const recent = past.filter((p) => sameThing(about, p) && measure(p.numbers) && Date.parse(`${today}T00:00:00Z`) - Date.parse(`${p.day}T00:00:00Z`) <= 28 * 86_400_000)
+  if (recent.length < 3) return null
+  const values = new Set(recent.map((p) => `${measure(p.numbers)!.value}${measure(p.numbers)!.unit ?? ""}`))
+  const days = (Date.parse(`${recent[0]!.day}T00:00:00Z`) - Date.parse(`${recent[recent.length - 1]!.day}T00:00:00Z`)) / 86_400_000
+  if (values.size !== 1 || days < 14) return null
+  return `Same for ${Math.max(2, Math.round(days / 7))} weeks. A lighter week, or a different version, often moves it again.`
+}
+
 /** The part of their life it names, when one of theirs is in the words. */
 export const topicFor = (title: string, topics: string[]): string => {
   const has = words(title)

@@ -1,6 +1,6 @@
 // Five invented people again: what they tell and what they ask, with no subject treated specially.
 import { describe, expect, it } from "vitest"
-import { dayWords, lastFor, numbersWithUnits, toldPlainly, recall, recallAsk, recallReply, toldByCode, topicFor, type Past } from "./record.rules.js"
+import { dayWords, lastFor, newBest, numbersWithUnits, steady, toldPlainly, recall, recallAsk, recallReply, toldByCode, topicFor, type Past } from "./record.rules.js"
 
 const past = (title: string, day: string, topic = "Other"): Past => ({ title, detail: null, topic, day, numbers: [] })
 
@@ -113,5 +113,25 @@ describe("what happened, said plainly", () => {
     ]) {
       expect(toldPlainly(t), t).toBeNull()
     }
+  })
+})
+
+describe("bests and plateaus, for anything with numbers", () => {
+  const p = (title: string, day: string): Past => ({ title, detail: null, topic: "Other", day, numbers: numbersWithUnits(title) })
+
+  it("a new best beats every earlier record of the same thing", () => {
+    const past = [p("Squat 30 kg x 10", "2026-11-25"), p("Squat 27.5 kg x 10", "2026-11-20"), p("Bench 50 kg x 8", "2026-11-24")]
+    expect(newBest({ title: "Squat 32.5 kg x 8", numbers: numbersWithUnits("Squat 32.5 kg x 8") }, past)).toBe("New best: 32.5 kg.")
+    expect(newBest({ title: "Squat 30 kg x 10", numbers: numbersWithUnits("Squat 30 kg x 10") }, past)).toBeNull()
+    // One earlier record is not a history yet.
+    expect(newBest({ title: "Bench 55 kg x 5", numbers: numbersWithUnits("Bench 55 kg x 5") }, past)).toBeNull()
+    expect(newBest({ title: "Read 20 pages", numbers: numbersWithUnits("Read 20 pages") }, [p("Read 10 pages", "2026-11-20"), p("Read 15 pages", "2026-11-22")])).toBe("New best: 20 pages.")
+  })
+
+  it("the same number for two weeks or more: one idea, never a judgement", () => {
+    const flat = [p("Bench 50 kg x 8", "2026-11-27"), p("Bench 50 kg x 8", "2026-11-20"), p("Bench 50 kg x 8", "2026-11-12")]
+    expect(steady("Bench", flat, "2026-11-28")).toBe("Same for 2 weeks. A lighter week, or a different version, often moves it again.")
+    expect(steady("Bench", [p("Bench 52.5 kg x 8", "2026-11-27"), ...flat.slice(1)], "2026-11-28")).toBeNull()
+    expect(steady("Bench", flat.slice(0, 2), "2026-11-28")).toBeNull()
   })
 })
