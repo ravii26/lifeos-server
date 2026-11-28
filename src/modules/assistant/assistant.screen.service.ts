@@ -4,6 +4,7 @@
    respondProjectService, moveTasksToLaterService, markPrepDoneService),
    so chat and the buttons can never disagree, and each has Undo.
    ===================================================================== */
+import { keepHappened } from "../entry/record.service.js"
 import prisma from "../../lib/prisma.js"
 import { recordActivity } from "../activity/activity.service.js"
 import { capacityTodayService, getNowService, markPrepDoneService, moveTasksToLaterService } from "../now/now.service.js"
@@ -18,10 +19,12 @@ import type { ChatAction, ChatResult } from "./assistant.chat.js"
 const reply = (text: string, actions: ChatAction[] = []): ChatResult => ({ role: "ASSISTANT", reply: text, actions, usedAi: false })
 const ask = (question: string, options: { id: string; title: string }[]): ChatResult => reply(question, [{ type: "ASK", question, options: options.map((o) => ({ ...o, command: true })) }])
 
-type Target = { sourceType: "TASK" | "HABIT" | "PROJECT"; sourceId: string; title: string }
+type Target = { sourceType: "TASK" | "HABIT" | "PROJECT" | "ENTRY"; sourceId: string; title: string }
 
 const answer = async (userId: string, t: Target, action: "DONE" | "MINIMUM" | "SKIP", reason?: string): Promise<string | undefined> => {
   if (t.sourceType === "PROJECT") return (await respondProjectService(userId, { projectId: t.sourceId, action, reason }, "CHAT")).activityId
+  // One of their own planned things: done is kept as something that happened.
+  if (t.sourceType === "ENTRY") return action === "DONE" ? (await keepHappened(userId, { title: t.sourceId, dayOffset: 0, numbers: [] }, { quote: t.sourceId })).activityId : undefined
   return (await respondNowService(userId, { sourceType: t.sourceType, sourceId: t.sourceId, action, reason }, "CHAT")).activityId
 }
 
@@ -32,7 +35,7 @@ const topPick = async (userId: string, smallest = false): Promise<{ target: Targ
   return { target: o ? { sourceType: o.sourceType, sourceId: o.sourceId, title: o.title } : null, message: now.message }
 }
 
-const touched = (t: Target, text: string, activityId?: string): ChatAction => ({ type: "ITEM_UPDATED", itemType: t.sourceType, id: t.sourceId, title: t.title, detail: text, activityId })
+const touched = (t: Target, text: string, activityId?: string): ChatAction => ({ type: "ITEM_UPDATED", itemType: t.sourceType === "ENTRY" ? "NOTE" : t.sourceType, id: t.sourceId, title: t.title, detail: text, activityId })
 
 // A habit or to-do the person named ("gym", "passport").
 const resolveNamed = async (userId: string, raw: string, verb: "Skip" | "Count"): Promise<{ target?: Target; ask?: ChatResult }> => {

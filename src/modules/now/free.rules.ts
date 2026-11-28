@@ -33,7 +33,7 @@ export interface FreeInput {
 }
 
 export interface FreePick {
-  sourceType: "TASK" | "HABIT" | "PROJECT"
+  sourceType: "TASK" | "HABIT" | "PROJECT" | "ENTRY"
   sourceId: string
   title: string
   count: number | null

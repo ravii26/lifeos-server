@@ -2,10 +2,11 @@
 
 import prisma from "../../lib/prisma.js"
 import { getUserNow } from "../../lib/rag.js"
+import { meaningHits } from "../search/life-index.js"
 import { dateFromKey } from "../../shared/utils/time.util.js"
 import { recordActivity } from "../activity/activity.service.js"
 import { OTHER_TOPIC, type NumberValue } from "./entry.rules.js"
-import { lastFor, recall, recallAsk, recallReply, toldByCode, topicFor, STOPPED, type Past, type Told } from "./record.rules.js"
+import { lastFor, recall, recallAsk, recallReply, toldByCode, toldPlainly, topicFor, STOPPED, type Past, type Told } from "./record.rules.js"
 
 /** Parts of life they already have: what they gave before, then their areas. */
 const topicsOf = async (userId: string): Promise<string[]> => {
@@ -38,7 +39,8 @@ export const keepHappened = async (userId: string, told: Told, opts: { quote: st
 
 /** "log …" in chat, or null. */
 export const tellChat = async (userId: string, text: string) => {
-  const told = toldByCode(text)
+  // "log …", or the same said plainly ("Raj paid 500").
+  const told = toldByCode(text) ?? toldPlainly(text)
   if (!told) return null
   const kept = await keepHappened(userId, told, { quote: text })
   return {
@@ -57,13 +59,20 @@ export const recallChat = async (userId: string, text: string) => {
     where: { userId, kind: "HAPPENED", archivedAt: null },
     orderBy: [{ date: "desc" }, { createdAt: "desc" }],
     take: 500,
-    select: { title: true, detail: true, topic: true, date: true, createdAt: true, numbers: true },
+    select: { id: true, title: true, detail: true, topic: true, date: true, createdAt: true, numbers: true },
   })
   // Someone who has told Ally nothing yet: leave the question to the rest of chat.
   if (!rows.length) return null
-  const past: Past[] = rows.map((r) => ({ title: r.title, detail: r.detail, topic: r.topic, day: (r.date ?? r.createdAt).toISOString().slice(0, 10), numbers: (r.numbers as unknown as NumberValue[] | null) ?? [] }))
+  const past: (Past & { id: string })[] = rows.map((r) => ({ id: r.id, title: r.title, detail: r.detail, topic: r.topic, day: (r.date ?? r.createdAt).toISOString().slice(0, 10), numbers: (r.numbers as unknown as NumberValue[] | null) ?? [] }))
   const now = await getUserNow(userId)
-  return { role: "ASSISTANT" as const, reply: recallReply(recall(subject, past), now.isoDate), actions: [], usedAi: false }
+  let found: Past[] = recall(subject, past)
+  // No word in common ("legs" for "squats"): look by meaning, among what they told.
+  if (!found.length && subject.length) {
+    const hits = await meaningHits(userId, subject.join(" "), new Set(past.map((p) => `ENTRY:${p.id}`)), 3).catch(() => [])
+    const byId = new Map(past.map((p) => [p.id, p]))
+    found = hits.map((h) => byId.get(h.id)).filter((p): p is Past & { id: string } => !!p).sort((a, b) => b.day.localeCompare(a.day))
+  }
+  return { role: "ASSISTANT" as const, reply: recallReply(found, now.isoDate), actions: [], usedAi: false }
 }
 
 /**

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
+  mealTold,
+  toldMeals,
   askReply,
   dayKeys,
   dietIntent,
@@ -101,12 +103,31 @@ describe("reading the plan", () => {
     expect(askReply(meta, 1, "today", null)).toBe("Today: breakfast poha; lunch dal rice.")
     expect(askReply(meta, 2, "tomorrow", "dinner")).toContain("Nothing planned for dinner tomorrow")
     expect(weekReply(meta)).toBe("Every day: breakfast oats\nMonday: breakfast poha; lunch dal rice")
-    expect(weekReply(null)).toContain("haven't set a diet")
+    expect(weekReply(null)).toContain("No usual meals kept yet")
     expect(savedReply(["1"], { breakfast: "oats" })).toBe("Saved Monday's diet: breakfast oats.")
     expect(savedReply(["all"], { breakfast: "oats" })).toBe("Saved. Every day: breakfast oats.")
   })
   it("lists the week's meals once, and splits names into items without the AI", () => {
     expect(weekMealTexts(meta).sort()).toEqual(["dal rice", "oats", "poha"])
     expect(itemsFromMealNames(["oats and eggs", "dal rice with curd", "oats"])).toEqual(["Oats", "Eggs", "Dal rice", "Curd"])
+  })
+})
+
+describe("today's meals: the usual, unless they said otherwise", () => {
+  it("hears what they ate in passing", () => {
+    expect(mealTold("had pizza for lunch", 14)).toEqual({ meal: "lunch", food: "pizza" })
+    expect(mealTold("Lunch today: pav bhaji", 14)).toEqual({ meal: "lunch", food: "pav bhaji" })
+    expect(mealTold("dinner was dosa", 21)).toEqual({ meal: "dinner", food: "dosa" })
+    expect(mealTold("ate out: chole bhature", 14)).toEqual({ meal: "lunch", food: "chole bhature (outside)" })
+    expect(mealTold("what's for lunch?", 12)).toBeNull()
+    expect(mealTold("Monday lunch: dal rice", 12)).toBeNull()
+  })
+
+  it("answers from what they said first, then the usual", () => {
+    const meta = { days: { all: { lunch: "dal rice", dinner: "roti sabzi" } } }
+    const told = toldMeals(["Lunch: pizza", "Called the bank"])
+    expect(told).toEqual({ lunch: "pizza" })
+    expect(askReply(meta, 3, "today", "lunch", told)).toBe("Lunch today: pizza (you said). Usually: dal rice.")
+    expect(askReply(meta, 3, "today", "dinner", told)).toBe("Dinner today: roti sabzi.")
   })
 })

@@ -20,7 +20,7 @@ export interface WeekDto {
 }
 
 // Minutes per area per day between two days (inclusive), from everything that was done.
-const doneMinutes = async (userId: string, tz: string, from: string, to: string) => {
+export const doneMinutes = async (userId: string, tz: string, from: string, to: string) => {
   const start = dateFromKey(from)
   const end = new Date(dateFromKey(to).getTime() + 86_400_000)
   const [tasks, logs, timed, sessions, projects] = await Promise.all([

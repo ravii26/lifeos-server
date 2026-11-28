@@ -12,7 +12,7 @@ interface SaveProposal {
 // (the life index); only real rows come back, so it never invents.
 // Everything searchable, and the memories (with their privacy flag) kept apart.
 const loadLife = async (userId: string) => {
-  const [notes, tasks, saves, projects, memories] = await Promise.all([
+  const [notes, tasks, saves, projects, memories, entries] = await Promise.all([
     prisma.allyNote.findMany({ where: { userId }, take: 300 }),
     prisma.task.findMany({
       where: { userId, archivedAt: null, status: { not: "CANCELLED" } },
@@ -28,6 +28,13 @@ const loadLife = async (userId: string) => {
     }),
     prisma.project.findMany({ where: { userId, status: { in: ["ACTIVE", "PAUSED"] } }, select: { id: true, title: true, why: true, createdAt: true }, take: 50 }),
     prisma.memory.findMany({ where: { userId, ...currentMemoryWhere() }, select: { id: true, content: true, sensitive: true, createdAt: true }, take: 300 }),
+    // What they gave and told Ally, of any kind (their picture stays out of search).
+    prisma.entry.findMany({
+      where: { userId, archivedAt: null, kind: { not: "VISION" } },
+      select: { id: true, title: true, detail: true, topic: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 500,
+    }),
   ])
 
   const things: Searchable[] = [
@@ -39,6 +46,7 @@ const loadLife = async (userId: string) => {
       return { kind: "SAVE" as const, id: c.id, title, body: `${c.summary ?? ""} ${c.rawText}`, at: c.createdAt }
     }),
     ...projects.map((p) => ({ kind: "PROJECT" as const, id: p.id, title: p.title, body: p.why ?? "", at: p.createdAt })),
+    ...entries.map((e) => ({ kind: "ENTRY" as const, id: e.id, title: e.title, body: `${e.detail ?? ""} ${e.topic === "Other" ? "" : e.topic}`.trim(), at: e.createdAt })),
   ]
   return { things, memories }
 }

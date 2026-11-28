@@ -44,6 +44,7 @@ import { asDirectness, asFocus, wantsAdvice } from "../settings/personalization.
 import { areaIdleDays, mondayOf, savesToday, skipsOf, weeklyTargets } from "./brain.service.js"
 import { activeHolds } from "./hold.service.js"
 import { blockForWindow, kindOf, whenAllows, whenAllowsAhead } from "../step/when.rules.js"
+import { dayPlans } from "../entry/when.service.js"
 import { nightOf } from "../entry/when.rules.js"
 
 const WEEKDAY_CODES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
@@ -268,8 +269,27 @@ export const loadCandidates = async (userId: string, c: Clock, opts: { ahead?: b
     })
   }
 
+  // Their own planned things for today (what they gave Ally), so Today, "I've got
+  // time", the day plan and the messages all choose from one list. The id is the
+  // plan's words, as the entries module keeps "done" by name.
+  const fromEntries: NowCandidate[] = (await dayPlans(userId, c.todayKey, true).catch(() => [])).map((p, i) => ({
+    sourceType: "ENTRY" as const,
+    sourceId: p.title,
+    title: p.title,
+    block: p.time ? blockForWindow(p.time) : null,
+    sizeMinutes: null,
+    minimum: null,
+    tier: "MAIN" as Tier,
+    dueKey: c.todayKey,
+    order: 3000 + i,
+    areaId: null,
+    areaName: p.topic === "Other" ? null : p.topic,
+    goalTitle: null,
+    goalWhy: p.detail,
+  }))
+
   // "Tomorrow", "this weekend" and parked mean exactly that: nothing suggested before then.
-  return [...fromTasks, ...fromHabits, ...fromTargets].filter((c) => !holds.has(c.sourceId))
+  return [...fromTasks, ...fromHabits, ...fromTargets, ...fromEntries].filter((c) => !holds.has(c.sourceId))
 }
 
 // Prep steps ("soak the oats") surface from the prep time on, the evening

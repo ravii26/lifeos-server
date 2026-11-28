@@ -64,7 +64,7 @@ export type UndoPayload =
   // Reverse another logged event (e.g. the task a guide answer completed).
   | { kind: "UNDO_EVENT"; eventId: string }
   // Put back a few fields the brain's advice changed (smaller, weekend, let go, busy until).
-  | { kind: "RESTORE_FIELDS"; model: "task" | "habit" | "project" | "settings" | "goal" | "allyNote" | "area" | "memory"; id: string; prev: Record<string, unknown> }
+  | { kind: "RESTORE_FIELDS"; model: "task" | "habit" | "project" | "settings" | "goal" | "allyNote" | "area" | "memory" | "entry"; id: string; prev: Record<string, unknown> }
 
 export interface ActivityOptions {
   source?: ActivitySource
@@ -104,7 +104,8 @@ export const listActivity = (userId: string, since: Date, limit = 200) =>
 // Reverses one step. Each payload kind restores exactly the state saved when
 // the action happened; the event is marked undone so it can't run twice.
 // Only these fields can be put back by RESTORE_FIELDS; dates travel as ISO strings.
-const RESTORABLE: Record<"task" | "habit" | "project" | "settings" | "goal" | "allyNote" | "area" | "memory", string[]> = {
+const RESTORABLE: Record<"task" | "habit" | "project" | "settings" | "goal" | "allyNote" | "area" | "memory" | "entry", string[]> = {
+  entry: ["kind", "title", "detail", "date", "topic", "archivedAt"],
   task: ["sizeMinutes", "dueDate", "dueKind", "windowFrom", "windowTo", "status", "archivedAt", "remindAt", "windowEnd", "title", "priority", "minimumVersion", "energy", "areaId", "goalId"],
   habit: ["targetMinutes", "frequency", "specificDays", "isActive", "reminderTime", "title", "habitType", "targetCount", "timeBlock"],
   project: ["sessionMinutes", "status", "title", "priority", "deadline"],
@@ -114,7 +115,7 @@ const RESTORABLE: Record<"task" | "habit" | "project" | "settings" | "goal" | "a
   settings: ["busyUntil", "focus", "directness", "proactivity", "seasonNumber", "seasonName", "seasonStartedAt", "seasonEndsAt", "seasonEndEvent", "sleepTargetWake", "sleepHours", "sleepFromWake", "sleepStep", "sleepStepAt"],
   goal: ["status", "parkedAt"],
 }
-const DATE_FIELDS = new Set(["nextTierOn", "dueDate", "archivedAt", "busyUntil", "parkedAt", "remindAt", "windowEnd", "deadline", "laterUntil", "seasonStartedAt", "seasonEndsAt", "sleepStepAt"])
+const DATE_FIELDS = new Set(["date", "nextTierOn", "dueDate", "archivedAt", "busyUntil", "parkedAt", "remindAt", "windowEnd", "deadline", "laterUntil", "seasonStartedAt", "seasonEndsAt", "sleepStepAt"])
 
 const restoreFields = async (userId: string, undo: Extract<UndoPayload, { kind: "RESTORE_FIELDS" }>) => {
   const data: Record<string, unknown> = {}
@@ -130,6 +131,7 @@ const restoreFields = async (userId: string, undo: Extract<UndoPayload, { kind: 
   else if (undo.model === "allyNote") await prisma.allyNote.updateMany({ where: { id: undo.id, userId }, data })
   else if (undo.model === "area") await prisma.area.updateMany({ where: { id: undo.id, userId }, data })
   else if (undo.model === "memory") await prisma.memory.updateMany({ where: { id: undo.id, userId }, data })
+  else if (undo.model === "entry") await prisma.entry.updateMany({ where: { id: undo.id, userId }, data })
   else await prisma.userSettings.updateMany({ where: { userId }, data })
 }
 

@@ -27,6 +27,31 @@ export const numbersWithUnits = (text: string): NumberValue[] =>
     .filter((n) => Number.isFinite(n.value))
     .slice(0, 8)
 
+/* ---- the same thing said plainly, without "log" ---- */
+
+// Words that say something already happened. Past forms only, so a plan
+// ("pay Raj 500") or a wish never matches.
+const DID = /\b(paid|did|done|finished|completed|ran|walked|read|sold|bought|gave|got|took|ate|had|made|called|spent|cooked|cleaned|practi[cs]ed|played|wrote|studied|learned|learnt|lifted|swam|cycled|watched|sent|submitted|delivered|received|returned|fixed|visited|met|slept|woke|went|came|saved|earned|kiya|kar liya|ho gaya|diya|liya|padha|khaya)\b/i
+// Anything about later, a question or an instruction is not a record.
+const NOT_DONE = /\?|\b(will|shall|tomorrow|tonight|later|next|remind|need to|have to|has to|must|should|want to|wants to|going to|gonna|plan|planning|try to|let'?s|please|can you|could you|kal\b|karna|karunga|karungi|chahiye)\b/i
+// Feelings go to the comfort replies, not into a record.
+const FEELING = /\b(feel|feeling|felt|sad|low|tired|stressed|anxious|angry|lonely|upset|depressed|bad day|hurt|cried|crying|overwhelmed|udaas|thak)\b/i
+// Asking Ally for something, not telling it.
+const ASKING_ALLY = /^(what|why|how|when|where|who|which|show|tell|give|make|add|set|delete|remove|stop|start|help|find)\b/i
+
+/**
+ * "Raj paid 500", "finished chapter 3", "did 3 sets of squats, 30 kg": kept as
+ * something that happened without saying "log". Short, plain statements with a
+ * past-tense word only; everything else goes on to the rest of chat. A wrong
+ * catch is one Undo away.
+ */
+export const toldPlainly = (text: string): Told | null => {
+  const t = text.trim().replace(/[.!]+$/, "")
+  const n = t.split(/\s+/).length
+  if (n < 2 || n > 16 || t.length > 160 || !DID.test(t) || NOT_DONE.test(t) || FEELING.test(t) || ASKING_ALLY.test(t)) return null
+  return { title: t.slice(0, 200), dayOffset: YESTERDAY.test(t) ? -1 : 0, numbers: numbersWithUnits(t) }
+}
+
 export const toldByCode = (text: string): Told | null => {
   const m = OPENING.exec(text.trim())
   const title = m?.[1]?.replace(/\s+/g, " ").replace(/[.]+$/, "").trim()
@@ -109,10 +134,10 @@ export const STOPPED = "Stopped at: "
  * "last time" on the screen is worse than none, so two of its words must
  * match (or the only one). [past] comes newest first.
  */
-export const lastFor = (about: string, past: Past[], today: string): { last: string | null; stoppedAt: string | null; numbers: NumberValue[] } => {
+export const lastFor = (about: string, past: Past[], today: string): { last: string | null; lastTitle: string | null; stoppedAt: string | null; numbers: NumberValue[] } => {
   // Numbers stay: "Song 2" is not "Song 5".
   const subject = [...new Set(words(about).filter((w) => (w.length > 2 || /^\d+$/.test(w)) && !ASKING.has(w)))]
-  const none = { last: null, stoppedAt: null, numbers: [] }
+  const none = { last: null, lastTitle: null, stoppedAt: null, numbers: [] }
   if (!subject.length) return none
   const needed = Math.min(2, subject.length)
   const found = past.filter((p) => p.day <= today && subject.filter((w) => words(`${p.title} ${p.topic}`).some((h) => same(w, h))).length >= needed)
@@ -122,6 +147,8 @@ export const lastFor = (about: string, past: Past[], today: string): { last: str
   const detail = first.detail && !first.detail.startsWith(STOPPED) ? ` (${first.detail})` : ""
   return {
     last: `${dayWords(first.day, today)}: ${first.title}${detail}`,
+    // Its words exactly, so "Same as last time" can keep one more just like it.
+    lastTitle: first.title,
     stoppedAt: stop ? stop.detail!.slice(STOPPED.length) : null,
     numbers: first.numbers,
   }

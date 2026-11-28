@@ -26,7 +26,9 @@ describe("log …", () => {
   })
 
   it("leaves other messages alone", async () => {
-    expect(await tellChat("u1", "I finished the report")).toBeNull()
+    // A statement like "I finished the report" is kept now (toldPlainly); questions and plans are not.
+    expect(await tellChat("u1", "did I finish the report?")).toBeNull()
+    expect(await tellChat("u1", "I need to finish the report")).toBeNull()
     expect(db.entry.create).not.toHaveBeenCalled()
   })
 })

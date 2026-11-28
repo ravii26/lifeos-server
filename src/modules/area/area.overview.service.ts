@@ -45,6 +45,8 @@ export interface AreaOverviewItem {
   progressLine: string | null
   // The newest thing they told Ally about this part of life: "Yesterday: finished chapter 3".
   latest: string | null
+  // The last day anything was done here (may be before this week), or null.
+  lastKey: string | null
   nextSteps: { id: string; title: string; minutes: number | null; dueKey: string | null; dueKind: "ON" | "BY" | null; windowFrom: string | null; windowTo: string | null; when: string | null; energy: string | null; smaller: string | null }[]
   routines: { id: string; title: string; doneThisWeek: number }[]
   // Three small tastes going in this area, or null.
@@ -234,6 +236,7 @@ export const getAreasOverviewService = async (userId: string, now: Date = new Da
       goals: goals.filter((g) => g.areaId === a.id).map(goalView),
       progressLine: goals.filter((g) => g.areaId === a.id).map((g) => progress.get(g.id)?.line).find(Boolean) ?? null,
       latest: latestFor(a.name),
+      lastKey: t?.last ?? null,
       nextSteps: open.slice(0, 3).map((x) => {
         const w = { dueKey: x.dueDate ? utcDayKey(x.dueDate) : null, dueKind: x.dueKind as "ON" | "BY" | null, windowFrom: x.windowFrom, windowTo: x.windowTo }
         // The kind is always said to the app (an older date with none reads as "by"), with the words to show.

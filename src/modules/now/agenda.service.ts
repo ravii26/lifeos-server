@@ -84,13 +84,14 @@ const dayInput = async (
 ): Promise<AgendaDayInput> => {
   const busyUntilMin =
     o.busyUntil && o.busyUntil.getTime() > c.now.getTime() ? Math.round((o.busyUntil.getTime() - localDayStartMs(c.todayKey, c.tz)) / 60_000) : null
-  const [gapDays, candidates, due, done, week, own] = await Promise.all([
+  const [gapDays, candidates, due, done, week, own, trying] = await Promise.all([
     lastActiveGapDays(userId, c),
     loadCandidates(userId, c, { ahead: true }),
     dueSoon(userId, c),
     o.isToday ? doneOn(userId, c) : Promise.resolve([]),
     c.weekday === 0 ? weekLines(userId, c) : Promise.resolve([]),
     dayPlans(userId, c.todayKey, o.isToday),
+    prisma.entry.findFirst({ where: { userId, kind: "TRY", archivedAt: null }, orderBy: { createdAt: "desc" }, select: { title: true } }).then((t) => t?.title ?? null),
   ])
   const suggested = suggestDay({
     nowMin: Math.max(c.nowMin, busyUntilMin ?? -1),
@@ -120,6 +121,7 @@ const dayInput = async (
     leftToday: o.isToday ? left : [],
     week,
     own,
+    trying,
   }
 }
 

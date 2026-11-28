@@ -22,7 +22,7 @@ export type Proactivity = "NORMAL" | "QUIETER" | "SILENT"
 export const PROACTIVITY: Proactivity[] = ["NORMAL", "QUIETER", "SILENT"]
 
 export type AgendaKind = "MORNING" | "DUE" | "FREE"
-export type AgendaActionId = "DONE" | "SKIP" | "LOW" | "OKAY" | "GOOD"
+export type AgendaActionId = "DONE" | "SKIP" | "LOW" | "OKAY" | "GOOD" | "BUSY"
 
 export interface AgendaItem {
   key: string // stable per day and kind, so the phone replaces instead of duplicating
@@ -56,6 +56,8 @@ export interface AgendaDayInput {
   week: string[]
   // Their own planned things for the day, without those already done.
   own: { title: string; detail: string | null; topic: string; time: string | null }[]
+  // What they are trying this week, if anything (life.rules.ts).
+  trying?: string | null
 }
 
 export const MAX_PER_DAY = 8
@@ -101,6 +103,10 @@ export const agendaForDay = (d: AgendaDayInput): AgendaItem[] => {
   if (d.level === "NORMAL" && d.mode === "NORMAL" && !(d.busyUntilMin !== null && wake < d.busyUntilMin)) {
     const lines = [...d.own].sort((a, b) => (a.time ?? "99:99").localeCompare(b.time ?? "99:99")).map((p) => (p.time ? `${fmt(toMin(p.time))} ${p.title}` : p.title))
     if (dueToday.length) lines.push(`Due: ${list(dueToday, 2)}`)
+    // A look in the morning makes the evening start easier: tonight's one thing, named early.
+    const tonight = d.own.some((p) => !p.time) ? null : d.suggested.filter((b) => b.block === "EVENING" || b.block === "NIGHT").flatMap((b) => b.items)[0]?.title
+    if (lines.length && tonight) lines.push(`Tonight, if you like: ${tonight}`)
+    if (d.trying) lines.push(`Trying: ${d.trying}`)
     if (lines.length) {
       const more = lines.length - 3
       items.push({ key: `${d.dayKey}:MORNING`, kind: "MORNING", dayKey: d.dayKey, atMin: wake, title: "Good morning", body: [...lines.slice(0, 3), ...(more > 0 ? [`and ${more} more`] : [])].join("\n"), actions: [] })
@@ -125,9 +131,26 @@ export const agendaForDay = (d: AgendaDayInput): AgendaItem[] => {
         atMin: freeAt! + (dueToday.length ? 10 : 0),
         title: `Free till ${fmt(sleepMin(d.blocks))}`,
         body: "How's your energy?",
-        actions: ENERGY_ACTIONS,
+        // Android shows three buttons at most. On a work day the third is
+        // "Still at work" (tried once more later); otherwise "Good".
+        actions: d.blocks.some((b) => b.block === "OFFICE") ? WORKDAY_ACTIONS : ENERGY_ACTIONS,
       })
     }
+  }
+
+  // Things due today come back once more before bed, gently, when there are any:
+  // three moments a day at most (morning, free time, now), never a count (plan I2.4).
+  const night = d.blocks.find((b) => b.block === "NIGHT")
+  if (dueToday.length && night && toMin(night.start) > (freeAt ?? wake) + 90) {
+    items.push({
+      key: `${d.dayKey}:DUE:TODOS:NIGHT`,
+      kind: "DUE",
+      dayKey: d.dayKey,
+      atMin: toMin(night.start),
+      title: dueToday.length === 1 ? "Before bed, if you like" : `${dueToday.length} things, if you like`,
+      body: `${list(dueToday)}. Or tomorrow; that's fine.`,
+      actions: [],
+    })
   }
 
   // Never more than three unasked a day (plan Part I3); what they asked for always comes.
@@ -142,6 +165,12 @@ export const agendaForDay = (d: AgendaDayInput): AgendaItem[] => {
 export const MAX_UNASKED = 3
 /** What Ally starts on its own; DUE is what they asked for. */
 export const UNASKED: ReadonlySet<AgendaKind> = new Set(["MORNING", "FREE"])
+
+const WORKDAY_ACTIONS: AgendaItem["actions"] = [
+  { id: "LOW", label: "Low" },
+  { id: "OKAY", label: "Okay" },
+  { id: "BUSY", label: "Still at work" },
+]
 
 const ENERGY_ACTIONS: AgendaItem["actions"] = [
   { id: "LOW", label: "Low" },

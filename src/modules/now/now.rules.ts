@@ -123,7 +123,7 @@ export interface HabitSize {
 }
 
 export interface NowCandidate {
-  sourceType: "TASK" | "HABIT" | "PROJECT" // PROJECT = a session towards a weekly target
+  sourceType: "TASK" | "HABIT" | "PROJECT" | "ENTRY" // PROJECT = a session towards a weekly target; ENTRY = one of their own planned things
   sourceId: string
   title: string
   block: Block | null // null = anytime (but never during office hours)
@@ -187,7 +187,7 @@ const placeable = (candidates: NowCandidate[], blocks: DayBlock[]): NowCandidate
 }
 
 export interface NowOption {
-  sourceType: "TASK" | "HABIT" | "PROJECT"
+  sourceType: "TASK" | "HABIT" | "PROJECT" | "ENTRY"
   sourceId: string
   title: string
   count?: number | null
@@ -355,7 +355,7 @@ export const rightNow = (input: NowInput): NowResult => {
         ? officeWhy(c, input.todayKey)
         : // Part of a plan Ally runs: where you are in it says more than a generic reason.
           (c.planWhy ??
-          whyFromReasons(s.reasons, c.anchor ? anchorWhy(c.anchor) : whyFor({ ...c, sourceType: c.sourceType === "PROJECT" ? "TASK" : c.sourceType, minimumVersion: c.minimum, areaId: null, goalId: null }))),
+          whyFromReasons(s.reasons, c.anchor ? anchorWhy(c.anchor) : whyFor({ ...c, sourceType: c.sourceType === "PROJECT" || c.sourceType === "ENTRY" ? "TASK" : c.sourceType, minimumVersion: c.minimum, areaId: null, goalId: null }))),
     ...(c.detail && { detail: c.detail }),
     areaId: c.areaId ?? null,
     areaName: c.areaName,
@@ -408,7 +408,7 @@ export const rightNow = (input: NowInput): NowResult => {
 // ---- the day, planned (plan 16 §1, Layer 2) ----------------------------
 
 export interface SuggestedItem {
-  sourceType: "TASK" | "HABIT" | "PROJECT"
+  sourceType: "TASK" | "HABIT" | "PROJECT" | "ENTRY"
   sourceId: string
   title: string
   minutes: number

@@ -1,0 +1,90 @@
+// Your life on one page.
+// GET  /life                     — vision, areas, trying, rules, ideas, wins, and what to ask once
+// PUT  /life/vision              — their picture, in their words
+// POST /life/try/propose         — up to three things to try from what they give (nothing saved)
+// POST /life/try                 — start trying one for a week
+// POST /life/try/:id/decide      — KEEP (one of their rules) | CHANGE | DROP
+// POST /life/rule                — a rule of theirs, said directly
+// POST /life/idea                — park an idea, with a day to look again
+// POST /life/idea/:id            — LATER | STEP | LET_GO
+// POST /life/win                 — something they were glad they did
+// POST /life/still-want/:goalId  — KEEP | REST | LET_GO
+// POST /life/fade/:habitId       — a routine that runs by itself: no more reminders
+// POST /life/lighter             — yes to a lighter week
+// Every change returns an Undo id.
+
+import { Router } from "express"
+import type { Request, Response } from "express"
+import { z } from "zod"
+import { authenticate } from "../../shared/middleware/auth.middleware.js"
+import { sendSuccess } from "../../shared/utils/response.util.js"
+import { ValidationError } from "../../shared/utils/errors.util.js"
+import { proposeTries } from "./life.ai.js"
+import { applyLighter, decideTry, fadeHabit, ideaAction, keepRule, keepWin, lifeView, parkIdea, setVision, startTry, stillWantAnswer } from "./life.service.js"
+
+const router = Router()
+router.use(authenticate)
+
+const parse = <T>(schema: z.ZodType<T>, value: unknown): T => {
+  const r = schema.safeParse(value)
+  if (!r.success) throw new ValidationError(r.error.issues[0]?.message ?? "Check what was sent.")
+  return r.data
+}
+
+const title = z.string().trim().min(2, "Say a little more.").max(200)
+const topic = z.string().trim().max(60).nullish()
+
+router.get("/", async (req: Request, res: Response) => sendSuccess(res, "Your life", await lifeView(req.user!.id)))
+
+router.put("/vision", async (req: Request, res: Response) => {
+  const b = parse(z.object({ text: z.string().trim().min(3, "Say a little more.").max(2000) }), req.body)
+  sendSuccess(res, "Kept", await setVision(req.user!.id, b.text))
+})
+
+router.post("/try/propose", async (req: Request, res: Response) => {
+  const b = parse(z.object({ text: z.string().trim().min(8, "Say or paste a little more.").max(8000) }), req.body)
+  const got = await proposeTries(b.text)
+  if (!got.tries.length) throw new ValidationError("I couldn't find something to try in that. Write it in your own words.")
+  sendSuccess(res, "Things to try", got)
+})
+
+router.post("/try", async (req: Request, res: Response) => {
+  const b = parse(z.object({ title, from: z.string().max(1000).nullish(), topic }), req.body)
+  sendSuccess(res, "Trying", await startTry(req.user!.id, b.title, b.from, b.topic), 201)
+})
+
+router.post("/try/:id/decide", async (req: Request, res: Response) => {
+  const b = parse(z.object({ choice: z.enum(["KEEP", "CHANGE", "DROP"]), title: z.string().trim().max(200).nullish() }), req.body)
+  sendSuccess(res, "Decided", await decideTry(req.user!.id, String(req.params.id), b.choice, b.title))
+})
+
+router.post("/rule", async (req: Request, res: Response) => {
+  const b = parse(z.object({ title, topic }), req.body)
+  sendSuccess(res, "Kept", await keepRule(req.user!.id, b.title, b.topic), 201)
+})
+
+router.post("/idea", async (req: Request, res: Response) => {
+  const b = parse(z.object({ title, topic, when: z.string().max(60).nullish() }), req.body)
+  sendSuccess(res, "Parked", await parkIdea(req.user!.id, b.title, b.topic, b.when), 201)
+})
+
+router.post("/idea/:id", async (req: Request, res: Response) => {
+  const b = parse(z.object({ action: z.enum(["LATER", "STEP", "LET_GO"]) }), req.body)
+  sendSuccess(res, "Done", await ideaAction(req.user!.id, String(req.params.id), b.action))
+})
+
+router.post("/win", async (req: Request, res: Response) => {
+  const b = parse(z.object({ title, topic }), req.body)
+  sendSuccess(res, "Kept", await keepWin(req.user!.id, b.title, b.topic), 201)
+})
+
+router.post("/still-want/:goalId", async (req: Request, res: Response) => {
+  const b = parse(z.object({ choice: z.enum(["KEEP", "REST", "LET_GO"]) }), req.body)
+  sendSuccess(res, "Done", await stillWantAnswer(req.user!.id, String(req.params.goalId), b.choice))
+})
+
+router.post("/fade/:habitId", async (req: Request, res: Response) => sendSuccess(res, "Done", await fadeHabit(req.user!.id, String(req.params.habitId))))
+
+router.post("/lighter", async (req: Request, res: Response) => sendSuccess(res, "Done", await applyLighter(req.user!.id)))
+
+export default router

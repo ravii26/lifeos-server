@@ -40,6 +40,7 @@ import { proposeGoalPlanService, type GoalPlanProposal } from "../goalplan/goalp
 import { matchTarget, quickIntent } from "./assistant.quick.js"
 import { logChat } from "./assistant.log.js"
 import { keepHappened, tellChat } from "../entry/record.service.js"
+import { lifeChat } from "../life/life.chat.js"
 import { checkItem } from "../entry/entry.rules.js"
 import { keptFor, loadWhen } from "../entry/when.service.js"
 import { whatNow } from "../entry/when.rules.js"
@@ -1224,6 +1225,13 @@ export const assistantChat = async (
     return null
   })
   if (managed) return managed
+
+  // "idea: …", "win: …", "try: …", "rule: …": the life page, by code.
+  const life = await lifeChat(userId, text).catch((err) => {
+    logger.warn("Life words failed:", err)
+    return null
+  })
+  if (life) return life
 
   // "log …": kept as something that happened, by code.
   const told = await tellChat(userId, text).catch((err) => {

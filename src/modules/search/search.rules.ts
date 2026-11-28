@@ -22,7 +22,7 @@ export const tokenize = (text: string): string[] =>
     .map(stem)
     .filter((w) => w.length > 1)
 
-export type SearchKind = "NOTE" | "TASK" | "SAVE" | "PROJECT" | "MEMORY"
+export type SearchKind = "NOTE" | "TASK" | "SAVE" | "PROJECT" | "MEMORY" | "ENTRY"
 
 export interface Searchable {
   kind: SearchKind
@@ -70,7 +70,7 @@ export const searchItems = (items: Searchable[], query: string, limit = 8): Sear
     .map(({ it, score }) => ({ kind: it.kind, id: it.id, title: it.title, snippet: snippetOf(`${it.title}. ${it.body}`, qs), score }))
 }
 
-const KIND_LABEL: Record<SearchKind, string> = { NOTE: "note", TASK: "to-do", SAVE: "save", PROJECT: "goal", MEMORY: "memory" }
+const KIND_LABEL: Record<SearchKind, string> = { NOTE: "note", TASK: "to-do", SAVE: "save", PROJECT: "goal", MEMORY: "memory", ENTRY: "kept" }
 
 export const searchMessage = (query: string, hits: SearchHit[]): string => {
   if (!hits.length) return `I couldn't find anything about "${query}" in your notes, saves or to-dos.`

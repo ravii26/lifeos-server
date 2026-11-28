@@ -1,6 +1,6 @@
 // Five invented people again: what they tell and what they ask, with no subject treated specially.
 import { describe, expect, it } from "vitest"
-import { dayWords, lastFor, numbersWithUnits, recall, recallAsk, recallReply, toldByCode, topicFor, type Past } from "./record.rules.js"
+import { dayWords, lastFor, numbersWithUnits, toldPlainly, recall, recallAsk, recallReply, toldByCode, topicFor, type Past } from "./record.rules.js"
 
 const past = (title: string, day: string, topic = "Other"): Past => ({ title, detail: null, topic, day, numbers: [] })
 
@@ -85,5 +85,33 @@ describe("last time, when they start something", () => {
     expect(lastFor("Bench rows for back", past, "2026-11-27").last).toBeNull()
     expect(lastFor("Read chapter 4", past, "2026-11-27").last).toBeNull()
     expect(lastFor("", past, "2026-11-27").last).toBeNull()
+  })
+})
+
+describe("what happened, said plainly", () => {
+  it("keeps short statements that something happened", () => {
+    expect(toldPlainly("Raj paid 500")).toMatchObject({ title: "Raj paid 500", numbers: [{ value: 500 }] })
+    expect(toldPlainly("finished chapter 3.")).toMatchObject({ title: "finished chapter 3" })
+    expect(toldPlainly("did 3 sets of squats, 30 kg")?.numbers.map((n) => n.value)).toEqual([3, 30])
+    expect(toldPlainly("walked 5 km yesterday")).toMatchObject({ dayOffset: -1 })
+    expect(toldPlainly("Sana paid 300 for the bags")).not.toBeNull()
+  })
+
+  it("leaves plans, questions, requests and feelings to the rest of chat", () => {
+    for (const t of [
+      "pay Raj 500",
+      "Raj will pay 500 tomorrow",
+      "did Raj pay?",
+      "what did I do last time",
+      "remind me I paid the bill",
+      "I need to finish chapter 3",
+      "had a bad day",
+      "felt low after work",
+      "show what I did this week",
+      "hello",
+      "gym",
+    ]) {
+      expect(toldPlainly(t), t).toBeNull()
+    }
   })
 })

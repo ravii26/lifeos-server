@@ -17,7 +17,7 @@ export interface OnePick {
   kind: "PICK" | "REST"
   title: string
   body: string
-  sourceType: FreePick["sourceType"] | "ENTRY" | null
+  sourceType: FreePick["sourceType"] | "ENTRY" | "PERSON" | null
   sourceId: string | null
   topic: string | null
   minutes: number
@@ -80,16 +80,33 @@ const fromPick = (p: FreePick): Option => ({
   areaName: p.areaName,
 })
 
+const fromPerson = (p: { id: string; name: string; why: string }): Option => ({
+  title: `Call ${p.name}?`,
+  why: p.why,
+  sourceType: "PERSON",
+  sourceId: p.id,
+  topic: null,
+  minutes: 10,
+  count: null,
+  minimum: "",
+  smaller: false,
+  areaId: null,
+  areaName: null,
+})
+
 /** The [index]th thing to offer for this energy, or rest when the list runs out. */
-export const freePick = (o: { energy: Energy; own: OwnPlan[]; picks: FreePick[]; index: number }): OnePick => {
+export const freePick = (o: { energy: Energy; own: OwnPlan[]; picks: FreePick[]; index: number; person?: { id: string; name: string; why: string } | null }): OnePick => {
   const own = o.own.map(fromOwn)
   const picks = o.picks.map(fromPick)
   // Low: the small things first (free.rules.ts already shrank the long ones).
   const list = o.energy === "LOW" ? [...picks.filter((p) => p.minutes <= 15), ...own, ...picks.filter((p) => p.minutes > 15)] : [...own, ...picks]
+  // Someone not spoken to for a while: offered second, never as the default (PP2).
+  if (o.person) list.splice(Math.min(1, list.length), 0, fromPerson(o.person))
   const i = Math.max(0, o.index)
   if (!list.length) return rest(o.energy === "LOW" ? "Rest tonight" : "Nothing is waiting", i)
   if (i >= list.length) return rest("That's everything for now", i)
   const { why, ...p } = list[i]!
+  if (p.sourceType === "PERSON") return { ...p, kind: "PICK", body: why, index: i, more: i + 1 < list.length }
   const start = o.energy === "LOW" ? "Two minutes is enough, or rest." : o.energy === "GOOD" ? "Start for 2 minutes and see." : "Start for 2 minutes."
   return { ...p, kind: "PICK", body: `${why} ${start}`.trim(), index: i, more: i + 1 < list.length }
 }

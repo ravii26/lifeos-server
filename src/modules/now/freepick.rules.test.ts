@@ -57,3 +57,16 @@ describe("the free-time message after the energy answer", () => {
     }
   })
 })
+
+describe("someone to call, in free time", () => {
+  const person = { id: "p1", name: "Rahul", why: "You last spoke about 5 weeks ago." }
+  it("is offered second, never as the default", () => {
+    const o = { energy: "OKAY" as const, own: [own("count the stock")], picks: [pick("chapter 3", 30)], person }
+    expect(freePick({ ...o, index: 0 }).title).toBe("count the stock")
+    expect(freePick({ ...o, index: 1 })).toMatchObject({ title: "Call Rahul?", sourceType: "PERSON", sourceId: "p1", body: "You last spoke about 5 weeks ago." })
+    expect(freePick({ ...o, index: 2 }).title).toBe("chapter 3")
+  })
+  it("with nothing else waiting, it is the one thing", () => {
+    expect(freePick({ energy: "LOW", own: [], picks: [], index: 0, person })).toMatchObject({ title: "Call Rahul?" })
+  })
+})

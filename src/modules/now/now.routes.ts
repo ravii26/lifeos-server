@@ -32,6 +32,8 @@ import { decidePileService, getPileService, parkedListService, wakeParkedService
 import { dumpService } from "./dump.service.js"
 import { freeTimeService } from "./free.service.js"
 import { freePickService } from "./freepick.service.js"
+import { keepHappened } from "../entry/record.service.js"
+import { numbersWithUnits } from "../entry/record.rules.js"
 import { applyPlannedModes } from "../area/area.planned.service.js"
 import { ENERGIES, PLACES } from "./free.rules.js"
 
@@ -177,7 +179,7 @@ router.get("/plan", async (req: Request, res: Response) => {
 router.post("/respond", async (req: Request, res: Response) => {
   const b = parse(
     z.object({
-      sourceType: z.enum(["TASK", "HABIT", "PROJECT"]),
+      sourceType: z.enum(["TASK", "HABIT", "PROJECT", "ENTRY"]),
       sourceId: z.string(),
       action: z.enum(["DONE", "MINIMUM", "SKIP"]),
       reason: z.string().max(200).optional(),
@@ -187,6 +189,12 @@ router.post("/respond", async (req: Request, res: Response) => {
     }),
     req.body,
   )
+  // One of their own planned things: done is kept as something that happened.
+  if (b.sourceType === "ENTRY") {
+    if (b.action !== "DONE") return sendSuccess(res, "Answered", { action: b.action, activityId: null })
+    const kept = await keepHappened(req.user!.id, { title: b.sourceId, dayOffset: 0, numbers: numbersWithUnits(b.sourceId) }, { quote: b.sourceId })
+    return sendSuccess(res, "Answered", { action: b.action, activityId: kept.activityId ?? null })
+  }
   if (b.sourceType === "PROJECT") {
     sendSuccess(res, "Answered", await respondProjectService(req.user!.id, { projectId: b.sourceId, action: b.action, minutes: b.minutes, count: b.count, reason: b.reason }))
     return

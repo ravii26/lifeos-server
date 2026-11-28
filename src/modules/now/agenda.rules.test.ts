@@ -53,7 +53,11 @@ describe("what Ally sends unasked", () => {
     expect(morning!.kind).toBe("MORNING")
     expect(rest).toEqual([])
     expect(free).toMatchObject({ kind: "FREE", atMin: 19 * 60, title: "Free till 11 pm", body: "How's your energy?" })
-    expect(free!.actions.map((a) => a.id)).toEqual(["LOW", "OKAY", "GOOD"])
+    // A work day: the third button is "Still at work" (Android shows three at most).
+    expect(free!.actions.map((a) => a.id)).toEqual(["LOW", "OKAY", "BUSY"])
+    const dayOff = normalizeDay(dayFromBasics({ wake: "07:00", sleep: "23:00" }))!
+    const offFree = agendaForDay(day({ blocks: dayOff, own: [plan("waves practice")], suggested })).find((i) => i.kind === "FREE")
+    expect(offFree?.actions.map((a) => a.id)).toEqual(["LOW", "OKAY", "GOOD"])
     expect(agendaForDay(day({ suggested }))[0]).toMatchObject({ kind: "FREE", body: "How's your energy?" })
     expect(agendaForDay(day({})).some((i) => i.kind === "FREE")).toBe(false)
   })
@@ -69,7 +73,8 @@ describe("what Ally sends unasked", () => {
       { title: "send the form", when: "today" as const },
       { title: "tomorrow's thing", when: "tomorrow" as const },
     ]
-    expect(brief(day({ due, suggested }))).toEqual(["7h MORNING Good morning", "19h DUE 2 things due today", "19.166666666666668h FREE Free till 11 pm"])
+    // Morning, when free time starts, and once more before bed: three moments at most.
+    expect(brief(day({ due, suggested }))).toEqual(["7h MORNING Good morning", "19h DUE 2 things due today", "19.166666666666668h FREE Free till 11 pm", "22h DUE 2 things, if you like"])
   })
 
   it("quieter and busy keep only what is due", () => {

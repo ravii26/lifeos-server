@@ -214,7 +214,7 @@ export interface AdviceAction {
 export interface Advice {
   kind: AdviceKind
   message: string
-  sourceType?: "TASK" | "HABIT" | "PROJECT"
+  sourceType?: "TASK" | "HABIT" | "PROJECT" | "ENTRY"
   sourceId?: string
   actions: AdviceAction[]
 }
@@ -226,7 +226,7 @@ export interface AdviceInput {
   blocks: DayBlock[]
   block: Block
   // fullMinutes: how long the thing really takes (Now may already show a smaller version).
-  top: { sourceType: "TASK" | "HABIT" | "PROJECT"; sourceId: string; title: string; minutes: number; fullMinutes: number; smaller: boolean } | null
+  top: { sourceType: "TASK" | "HABIT" | "PROJECT" | "ENTRY"; sourceId: string; title: string; minutes: number; fullMinutes: number; smaller: boolean } | null
   skips14d: number // times the top item was put off in the last 14 days
   savesToday: number
   savesActedToday: number

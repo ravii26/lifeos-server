@@ -10,10 +10,14 @@
    ===================================================================== */
 import prisma from "../../lib/prisma.js"
 import { createAllyNoteService, updateAllyNoteService } from "../allynote/allynote.service.js"
+import { keepHappened } from "../entry/record.service.js"
+import { dateFromKey } from "../../shared/utils/time.util.js"
 import {
   askReply,
   dayLabel,
   dietIntent,
+  mealTold,
+  toldMeals,
   isDietMeta,
   mergeDiet,
   savedReply,
@@ -53,7 +57,26 @@ const ask = async (userId: string, intent: Extract<DietIntent, { kind: "ASK" }>)
   if (!meta) return null // no diet set: the person's taught notes may answer
   const c = await getClock(userId)
   const weekday = intent.day === "TODAY" ? c.weekday : intent.day === "TOMORROW" ? (c.weekday + 1) % 7 : intent.day
-  return reply(askReply(meta, weekday, dayLabel(intent.day), intent.meal))
+  // Today: what they said they ate wins over the usual day.
+  const told = intent.day === "TODAY" ? toldMeals((await todaysFood(userId, c.todayKey)).map((e) => e.title)) : {}
+  return reply(askReply(meta, weekday, dayLabel(intent.day), intent.meal, told))
+}
+
+const todaysFood = (userId: string, todayKey: string) =>
+  prisma.entry.findMany({ where: { userId, kind: "HAPPENED", archivedAt: null, topic: "Food", date: dateFromKey(todayKey) }, orderBy: { createdAt: "desc" }, select: { title: true } })
+
+// "Had pizza for lunch": kept for today; the usual day stays as it is.
+const toldMeal = async (userId: string, text: string): Promise<ChatResult | null> => {
+  const c = await getClock(userId)
+  const m = mealTold(text, Math.floor(c.nowMin / 60))
+  if (!m) return null
+  const kept = await keepHappened(userId, { title: `${m.meal.charAt(0).toUpperCase()}${m.meal.slice(1)}: ${m.food}`, dayOffset: 0, numbers: [] }, { quote: text, topic: "Food" })
+  return {
+    role: "ASSISTANT",
+    reply: `Kept: ${m.meal} today was ${m.food}. Your usual meals stay as they are.`,
+    actions: [{ type: "RECORDED", id: kept.id, title: kept.title, topic: "Food", activityId: kept.activityId }],
+    usedAi: false,
+  }
 }
 
 const show = async (userId: string): Promise<ChatResult | null> => {
@@ -82,6 +105,8 @@ const shopping = async (userId: string): Promise<ChatResult> => {
 }
 
 export const dietChat = async (userId: string, text: string): Promise<ChatResult | null> => {
+  const told = await toldMeal(userId, text)
+  if (told) return told
   const intent = dietIntent(text)
   if (!intent) return null
   switch (intent.kind) {

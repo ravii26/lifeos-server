@@ -171,9 +171,39 @@ export const savedReply = (days: DayKey[], meals: Partial<Record<Meal, string>>)
 
 export const dayLabel = (day: "TODAY" | "TOMORROW" | number): string => (day === "TODAY" ? "today" : day === "TOMORROW" ? "tomorrow" : `on ${cap(DAY_NAMES[day])}`)
 
-export const askReply = (meta: DietMeta | null, weekday: number, label: string, meal: Meal | null): string => {
-  const meals = mealsOf(meta, weekday)
+/**
+ * What they ate today, said in passing (plan F4: the usual day is assumed;
+ * only changes are mentioned): "had pizza for lunch", "lunch today: pav bhaji",
+ * "ate out: dosa" (the meal from the time). Null for anything else.
+ */
+export const mealTold = (text: string, hour: number): { meal: Meal; food: string } | null => {
+  const t = text.trim().replace(/[.!]+$/, "").replace(/\s+/g, " ")
+  if (t.includes("?") || t.split(" ").length > 14) return null
+  const had = /^(?:i\s+)?(?:had|ate)\s+(.+?)\s+for\s+(breakfast|lunch|dinner|snacks?)(?:\s+today)?$/i.exec(t)
+  if (had) return { meal: mealKey(had[2]!), food: had[1]!.trim() }
+  const today = /^(?:today'?s\s+)?(breakfast|lunch|dinner|snacks?)(?:\s+today)?\s*(?:was|:|-)\s*(.+)$/i.exec(t)
+  if (today && /today|was/i.test(t)) return { meal: mealKey(today[1]!), food: today[2]!.trim() }
+  const out = /^(?:ate out|eating out|ordered in|ordered)\s*[:\-]?\s*(.+)$/i.exec(t)
+  if (out) return { meal: nextMealAt(hour === 0 ? 0 : Math.max(0, hour - 1)), food: `${out[1]!.trim()} (outside)` }
+  return null
+}
+
+/** Today's meals they told, from records titled "Lunch: pizza". */
+export const toldMeals = (titles: string[]): Partial<Record<Meal, string>> => {
+  const out: Partial<Record<Meal, string>> = {}
+  for (const title of titles) {
+    const m = /^(breakfast|lunch|dinner|snack):\s*(.+)$/i.exec(title.trim())
+    if (m && !out[m[1]!.toLowerCase() as Meal]) out[m[1]!.toLowerCase() as Meal] = m[2]!
+  }
+  return out
+}
+
+export const askReply = (meta: DietMeta | null, weekday: number, label: string, meal: Meal | null, told: Partial<Record<Meal, string>> = {}): string => {
+  const usual = mealsOf(meta, weekday)
+  // What they said about today wins over the usual day.
+  const meals = { ...usual, ...told }
   if (meal) {
+    if (told[meal]) return `${cap(meal)} ${label}: ${told[meal]} (you said).${usual[meal] ? ` Usually: ${usual[meal]}.` : ""}`
     return meals[meal] ? `${cap(meal)} ${label}: ${meals[meal]}.` : `Nothing planned for ${meal} ${label}. Say "${DAY_NAMES[weekday]} ${meal}: ..." to set it.`
   }
   const text = list(meals)
@@ -181,7 +211,7 @@ export const askReply = (meta: DietMeta | null, weekday: number, label: string, 
 }
 
 export const weekReply = (meta: DietMeta | null): string => {
-  if (!meta || !Object.keys(meta.days).length) return 'You haven\'t set a diet yet. Say "Monday diet: oats and eggs for breakfast, dal rice for lunch".'
+  if (!meta || !Object.keys(meta.days).length) return 'No usual meals kept yet. Say "Monday diet: oats and eggs for breakfast, dal rice for lunch", or "every day breakfast: poha".'
   const order: DayKey[] = ["all", "1", "2", "3", "4", "5", "6", "0"]
   return order.filter((k) => meta.days[k] && Object.keys(meta.days[k]!).length).map((k) => `${dayName(k)}: ${list(meta.days[k]!)}`).join("\n")
 }
