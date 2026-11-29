@@ -73,4 +73,26 @@ export const routineCheck = (o: { wake: number | null; lightsOut: number | null;
   return { lines, now, target }
 }
 
+/** Minutes a week the planned things take: "20 min" when said, else 30, times its days. */
+export const weeklyMinutesOf = (items: { title: string; days: string[] }[]): number =>
+  items.reduce((sum, i) => {
+    const m = /(\d{1,3})\s*(?:min|mins|minutes)\b/i.exec(i.title)
+    const each = m ? Math.min(180, Number(m[1])) : 30
+    return sum + each * Math.max(1, i.days.length)
+  }, 0)
+
+const hours = (m: number) => (m % 60 === 0 ? `${m / 60}h` : m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}`)
+
+/**
+ * Free time shrinks because of the new routine (RC8): said once, at the
+ * check. The areas keep their place; weekdays get shorter pieces and the
+ * longer ones go to the weekend. Nothing about any activity is known here.
+ */
+export const freeTimeLine = (o: { added: number; free: number; needed: number }): string | null => {
+  if (o.added < 60 || o.free <= 0 || o.needed <= 0) return null
+  const left = o.free - o.added
+  if (left >= o.needed) return null
+  return `The new things take about ${hours(Math.round(o.added / 15) * 15)} a week out of your free time. Your areas keep their place: weekdays get shorter pieces, and the longer ones go to the weekend.`
+}
+
 export const hhmm = (m: number): string => `${String(Math.floor((m % MIN) / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`

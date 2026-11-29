@@ -139,6 +139,30 @@ export interface HabitIn {
 export const fading = (habits: HabitIn[], todayKey: string): HabitIn[] =>
   habits.filter((h) => h.hasReminder && daysBetween(h.createdKey, todayKey) >= FADE_DAYS && h.meantDays >= 20 && h.doneDays / h.meantDays >= FADE_SHARE)
 
+/* ---- a new routine that rarely happens (RC7): once, keep it or let it go ---- */
+
+export const RARE_FROM_DAYS = 14
+export const RARE_UNTIL_DAYS = 42
+export const RARE_SHARE = 0.25
+
+export interface NewHabitIn {
+  id: string
+  title: string
+  createdKey: string
+  meantDays: number // days since it was added that it was meant for
+  doneDays: number // of those, done
+}
+
+/** Added two to six weeks ago and done on a quarter of its days or fewer. Never nagged: asked once. */
+export const rarelyHappens = (habits: NewHabitIn[], todayKey: string, asked: Set<string>): NewHabitIn[] =>
+  habits.filter((h) => {
+    const age = daysBetween(h.createdKey, todayKey)
+    return !asked.has(h.id) && age >= RARE_FROM_DAYS && age <= RARE_UNTIL_DAYS && h.meantDays >= 6 && h.doneDays / h.meantDays <= RARE_SHARE
+  })
+
+/** The question, with no count of what didn't happen. */
+export const rareLine = (title: string): string => `${title} has found little room since you added it. Keep it, or let it go for now?`
+
 /* ---- a lighter week after a full one (E1, DS13) ---- */
 
 export interface PushArea {

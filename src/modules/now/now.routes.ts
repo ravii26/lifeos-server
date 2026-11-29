@@ -7,6 +7,7 @@ import { mealNowService } from "./meal.service.js"
 import { routineNowService } from "./routine.service.js"
 import { watchLaterNowService } from "./later.service.js"
 import { timerNowService } from "./timer.service.js"
+import { errandsService } from "./errands.service.js"
 import { applyRestartService } from "./restart.service.js"
 import { countsTodayService } from "../log/log.overview.service.js"
 import { NotFoundError, ValidationError } from "../../shared/utils/errors.util.js"
@@ -136,6 +137,9 @@ router.put("/basics", async (req: Request, res: Response) => {
 })
 
 // GET /now/pile — everything on the list against the time there is in a week.
+// GET /now/errands: open to-dos that name a place, grouped by it (WE4).
+router.get("/errands", async (req: Request, res: Response) => sendSuccess(res, "Errands", await errandsService(req.user!.id)))
+
 router.get("/pile", async (req: Request, res: Response) => sendSuccess(res, "Pile", await getPileService(req.user!.id)))
 
 // POST /now/dump — "My head is full": split, save with one Undo, sort, time check.

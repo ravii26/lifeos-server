@@ -9,6 +9,7 @@
 // POST /life/idea/:id            — LATER | STEP | LET_GO
 // POST /life/win                 — something they were glad they did
 // POST /life/still-want/:goalId  — KEEP | REST | LET_GO
+// POST /life/rare/:habitId       — a new routine that found little room: KEEP | LET_GO
 // POST /life/fade/:habitId       — a routine that runs by itself: no more reminders
 // POST /life/lighter             — yes to a lighter week
 // POST /life/routine/propose      — a new day in one sentence: what it would be, honestly (nothing saved)
@@ -24,7 +25,7 @@ import { ValidationError } from "../../shared/utils/errors.util.js"
 import { proposeTries } from "./life.ai.js"
 import { applyRoutine, proposeRoutine } from "./routine.service.js"
 import { DAYS } from "../entry/entry.rules.js"
-import { applyLighter, decideTry, fadeHabit, ideaAction, keepRule, keepWin, lifeView, parkIdea, setVision, startTry, stillWantAnswer } from "./life.service.js"
+import { applyLighter, decideTry, fadeHabit, ideaAction, rareAnswer, keepRule, keepWin, lifeView, parkIdea, setVision, startTry, stillWantAnswer } from "./life.service.js"
 
 const router = Router()
 router.use(authenticate)
@@ -85,6 +86,11 @@ router.post("/win", async (req: Request, res: Response) => {
 router.post("/still-want/:goalId", async (req: Request, res: Response) => {
   const b = parse(z.object({ choice: z.enum(["KEEP", "REST", "LET_GO"]) }), req.body)
   sendSuccess(res, "Done", await stillWantAnswer(req.user!.id, String(req.params.goalId), b.choice))
+})
+
+router.post("/rare/:habitId", async (req: Request, res: Response) => {
+  const choice = req.body?.choice === "LET_GO" ? "LET_GO" : "KEEP"
+  sendSuccess(res, "Done", await rareAnswer(req.user!.id, String(req.params.habitId), choice))
 })
 
 router.post("/fade/:habitId", async (req: Request, res: Response) => sendSuccess(res, "Done", await fadeHabit(req.user!.id, String(req.params.habitId))))

@@ -6,8 +6,9 @@
 import { stepOffered } from "../milestone/milestone.rules.js"
 import type { ActivitySource, Prisma } from "@prisma/client"
 import prisma from "../../lib/prisma.js"
-import { neverWords } from "../life/days.chat.js"
-import { neverOffered } from "../life/days.rules.js"
+import { neverWords, rainyToday } from "../life/days.chat.js"
+import { afterBigEffort, lighterSize, neverOffered, outdoorThing, rainVersion } from "../life/days.rules.js"
+import { addDays as addDaysKey } from "../life/life.rules.js"
 import { recordActivity, type UndoPayload } from "../activity/activity.service.js"
 import { localToUtc } from "../assistant/assistant.capture.js"
 import { env } from "../../config/env.config.js"
@@ -293,7 +294,24 @@ export const loadCandidates = async (userId: string, c: Clock, opts: { ahead?: b
   // "Tomorrow", "this weekend" and parked mean exactly that: nothing suggested before then.
   // "Never suggest X" means never (days.rules.ts), until they say otherwise.
   const never = await neverWords(userId).catch(() => [])
-  return [...fromTasks, ...fromHabits, ...fromTargets, ...fromEntries].filter((c) => !holds.has(c.sourceId) && !neverOffered(c.title, never))
+  // "It's raining" (days.rules.ts): outdoor things come as an indoor version today.
+  const rain = await rainyToday(userId, c.todayKey).catch(() => false)
+  // The day after a big effort in an area (RC11): its things come lighter today.
+  const yesterday = addDaysKey(c.todayKey, -1)
+  const bigYesterday = await import("../week/week.service.js")
+    .then(({ doneMinutes }) => doneMinutes(userId, c.tz, yesterday, yesterday))
+    .then((m) => new Set([...m.entries()].filter(([, days]) => afterBigEffort([...days.values()].reduce((s, v) => s + v, 0))).map(([id]) => id)))
+    .catch(() => new Set<string>())
+  return [...fromTasks, ...fromHabits, ...fromTargets, ...fromEntries]
+    .filter((x) => !holds.has(x.sourceId) && !neverOffered(x.title, never))
+    .map((x) => {
+      if (rain && outdoorThing(x.title)) {
+        const v = rainVersion(x.title, x.sizeMinutes)
+        return { ...x, title: v.title, sizeMinutes: v.minutes, minimum: v.minimum }
+      }
+      if (x.areaId && bigYesterday.has(x.areaId)) return { ...x, sizeMinutes: lighterSize(x.sizeMinutes) }
+      return x
+    })
 }
 
 // Prep steps ("soak the oats") surface from the prep time on, the evening

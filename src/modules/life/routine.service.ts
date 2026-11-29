@@ -8,7 +8,8 @@ import { DAYS, type Item } from "../entry/entry.rules.js"
 import { getClock, getDay, setScheduleService } from "../now/now.service.js"
 import { dayFromBasics, toMin } from "../now/now.rules.js"
 import { ValidationError } from "../../shared/utils/errors.util.js"
-import { hhmm, isWakeOrSleep, routineCheck, routineTimes } from "./routine.rules.js"
+import { freeTimeLine, hhmm, isWakeOrSleep, routineCheck, routineTimes, weeklyMinutesOf } from "./routine.rules.js"
+import { getAreasOverviewService } from "../area/area.overview.service.js"
 
 const MIN = 24 * 60
 
@@ -39,6 +40,10 @@ export const proposeRoutine = async (userId: string, text: string) => {
     throw new ValidationError('Say the new day with times, for example "wake 6:00, walk 6:30, lights out 23:00".')
   }
   const check = routineCheck({ wake: times.wake, lightsOut: times.lightsOut, currentWake: cur.wake, currentLightsOut: cur.lightsOut, items: items.length })
+  // Free time shrinking because of the new things (RC8): said once, here.
+  const week = await getAreasOverviewService(userId).catch(() => null)
+  const tight = week ? freeTimeLine({ added: weeklyMinutesOf(items), free: week.capacity.freeMinutes, needed: week.capacity.neededMinutes }) : null
+  if (tight) check.lines.push(tight)
   return {
     wake: times.wake === null ? null : hhmm(times.wake),
     lightsOut: times.lightsOut === null ? null : hhmm(times.lightsOut),

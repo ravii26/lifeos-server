@@ -14,10 +14,13 @@ import { NotFoundError, ValidationError } from "../../shared/utils/errors.util.j
 import { OTHER_TOPIC } from "../entry/entry.rules.js"
 import {
   addDays,
+  daysBetween,
   fading,
   ideaDue,
   lighterWeek,
   lookAgainKey,
+  rareLine,
+  rarelyHappens,
   ruleForToday,
   stillWant,
   tryLine,
@@ -39,13 +42,13 @@ const lifeRows = (userId: string, kinds: LifeKind[]) =>
 
 const MEANT_DAYS = { MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6, SUN: 0 } as Record<string, number>
 
-/** Days a routine was meant for in the 56 days up to today. */
-const meantDays = (h: { frequency: string; specificDays: string[]; weeklyTarget: number | null }, todayKey: string): number => {
-  if (h.frequency === "WEEKLY") return (h.weeklyTarget ?? 1) * 8
-  if (h.frequency !== "CUSTOM") return 56
+/** Days a routine was meant for in the [days] days up to today (56 by default). */
+const meantDays = (h: { frequency: string; specificDays: string[]; weeklyTarget: number | null }, todayKey: string, days = 56): number => {
+  if (h.frequency === "WEEKLY") return Math.round(((h.weeklyTarget ?? 1) * days) / 7)
+  if (h.frequency !== "CUSTOM") return days
   const wanted = new Set(h.specificDays.map((d) => MEANT_DAYS[d.slice(0, 3).toUpperCase()]))
   let n = 0
-  for (let i = 0; i < 56; i++) if (wanted.has(dateFromKey(addDays(todayKey, -i)).getUTCDay())) n++
+  for (let i = 0; i < days; i++) if (wanted.has(dateFromKey(addDays(todayKey, -i)).getUTCDay())) n++
   return n
 }
 
@@ -53,7 +56,7 @@ export const lifeView = async (userId: string) => {
   const c = await getClock(userId)
   const today = c.todayKey
   const since = dateFromKey(addDays(today, -56))
-  const [overview, rows, goals, habits, plansToday, dueToday] = await Promise.all([
+  const [overview, rows, goals, habits, plansToday, dueToday, askedRare] = await Promise.all([
     getAreasOverviewService(userId, c.now),
     lifeRows(userId, ["VISION", "TRY", "RULE", "IDEA", "WIN"]),
     prisma.goal.findMany({
@@ -66,6 +69,7 @@ export const lifeView = async (userId: string) => {
     }),
     dayPlans(userId, today, true),
     prisma.task.findMany({ where: { userId, archivedAt: null, status: { in: ["TODO", "IN_PROGRESS"] }, dueDate: dateFromKey(today) }, select: { title: true }, take: 30 }),
+    prisma.entry.findMany({ where: { userId, kind: "RARE_ASKED" }, select: { title: true }, take: 200 }),
   ])
 
   const area = new Map(overview.areas.map((a) => [a.id, a]))
@@ -124,6 +128,15 @@ export const lifeView = async (userId: string) => {
       today,
     ).map((g) => ({ id: g.id, title: g.title, areaName: g.areaName })),
     fading: fading(habitIn, today).map((h) => ({ id: h.id, title: h.title })),
+    // A routine added lately that has found little room (RC7): asked once.
+    rare: rarelyHappens(
+      habits.map((h) => {
+        const age = Math.max(1, daysBetween(dayOf(h.createdAt), today))
+        return { id: h.id, title: h.title, createdKey: dayOf(h.createdAt), meantDays: meantDays(h, today, Math.min(age, 56)), doneDays: new Set(h.logs.map((l) => utcDayKey(l.date))).size }
+      }),
+      today,
+      new Set(askedRare.map((r) => r.title)),
+    ).map((h) => ({ id: h.id, title: h.title, line: rareLine(h.title) })),
     lighter,
   }
 }
@@ -238,6 +251,17 @@ export const stillWantAnswer = async (userId: string, goalId: string, choice: "K
   await prisma.goal.update({ where: { id: g.id }, data: { status: "ABANDONED" } })
   const ev = await recordActivity(userId, { type: "ARCHIVED", itemType: "PROJECT", itemId: g.id, title: g.title, source: "APP", undo: { kind: "RESTORE_FIELDS", model: "goal", id: g.id, prev: { status: g.status } } })
   return { message: `Let go of ${g.title}. It stays in your history.`, activityId: ev?.id ?? null }
+}
+
+/** A new routine that found little room (RC7): keep it (never asked again) or let it go, with Undo. */
+export const rareAnswer = async (userId: string, habitId: string, choice: "KEEP" | "LET_GO") => {
+  const h = await prisma.habit.findFirst({ where: { id: habitId, userId }, select: { id: true, title: true, isActive: true } })
+  if (!h) throw new NotFoundError("That routine is gone.")
+  await prisma.entry.create({ data: { userId, kind: "RARE_ASKED", title: h.id, topic: OTHER_TOPIC } })
+  if (choice === "KEEP") return { message: `Kept: ${h.title}. It stays as it is.`, activityId: null }
+  await prisma.habit.update({ where: { id: h.id }, data: { isActive: false } })
+  const ev = await recordActivity(userId, { type: "ARCHIVED", itemType: "HABIT", itemId: h.id, title: h.title, source: "APP", undo: { kind: "RESTORE_FIELDS", model: "habit", id: h.id, prev: { isActive: h.isActive } } })
+  return { message: `Let go of ${h.title} for now. Add it again any time.`, activityId: ev?.id ?? null }
 }
 
 /** A routine that runs by itself: stop its reminder (it stays a routine). */

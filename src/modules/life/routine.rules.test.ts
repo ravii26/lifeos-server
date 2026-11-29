@@ -36,3 +36,19 @@ describe("a new day in one sentence", () => {
     expect(c.lines.join(" ")).not.toMatch(/missed|behind|failed|lazy|should have/i)
   })
 })
+
+describe("free time shrinking with a new routine (RC8)", () => {
+  it("counts the new things a week, from their words", async () => {
+    const { weeklyMinutesOf } = await import("./routine.rules.js")
+    expect(weeklyMinutesOf([{ title: "Walk 20 min", days: ["MON", "WED", "FRI"] }, { title: "Stretch", days: [] }])).toBe(90)
+  })
+
+  it("says once how the week adjusts, only when the areas no longer fit", async () => {
+    const { freeTimeLine } = await import("./routine.rules.js")
+    const line = freeTimeLine({ added: 210, free: 600, needed: 480 })
+    expect(line).toBe("The new things take about 3h 30 a week out of your free time. Your areas keep their place: weekdays get shorter pieces, and the longer ones go to the weekend.")
+    expect(line).not.toMatch(/missed|behind|overdue|streak|failed/i)
+    expect(freeTimeLine({ added: 60, free: 900, needed: 300 })).toBeNull()
+    expect(freeTimeLine({ added: 30, free: 400, needed: 390 })).toBeNull()
+  })
+})

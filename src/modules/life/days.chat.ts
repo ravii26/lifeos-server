@@ -9,7 +9,9 @@ import { dayWords } from "../entry/record.rules.js"
 import { OTHER_TOPIC } from "../entry/entry.rules.js"
 import { setProactivityService } from "../now/agenda.service.js"
 import { addDays } from "./life.rules.js"
-import { comparingReply, daysSaid, WAIT_DAYS, waitingTitle } from "./days.rules.js"
+import { cantSleepReply, comparingReply, daysSaid, hikeReply, investReply, outdoorThing, rainReply, WAIT_DAYS, waitingTitle } from "./days.rules.js"
+import { createMilestones } from "../milestone/milestone.service.js"
+import type { UndoPayload } from "../activity/activity.service.js"
 
 const said = (reply: string, actions: { type: "RECORDED"; id: string; title: string; topic: string; activityId?: string }[] = []) => ({
   role: "ASSISTANT" as const,
@@ -29,6 +31,10 @@ export const neverWords = async (userId: string): Promise<string[]> =>
   (await prisma.entry.findMany({ where: { userId, kind: "NEVER", archivedAt: null }, select: { title: true }, take: 100 })).map((e) => e.title)
 
 /** Today's big day, if they named one. */
+/** True when they said it is raining today (MO6). */
+export const rainyToday = async (userId: string, dayKey: string): Promise<boolean> =>
+  !!(await prisma.entry.findFirst({ where: { userId, kind: "RAIN", archivedAt: null, date: dateFromKey(dayKey) }, select: { id: true } }))
+
 export const bigDayOn = async (userId: string, dayKey: string): Promise<string | null> =>
   (await prisma.entry.findFirst({ where: { userId, kind: "BIGDAY", archivedAt: null, date: dateFromKey(dayKey) }, orderBy: { createdAt: "desc" }, select: { title: true } }))?.title ?? null
 
@@ -84,6 +90,60 @@ export const daysChat = async (userId: string, text: string) => {
     if (!hit.length) return said(`${s.title} was never off the list, so it can come up as usual.`)
     await prisma.entry.updateMany({ where: { userId, id: { in: hit.map((h) => h.id) } }, data: { archivedAt: new Date() } })
     return said(`Okay, ${s.title} can come up again.`)
+  }
+
+  if (s.kind === "RAIN") {
+    // Today's outdoor things come as an indoor version (now.service.ts reads the entry).
+    const [tasks, habits] = await Promise.all([
+      prisma.task.findMany({
+        where: { userId, archivedAt: null, status: { in: ["TODO", "IN_PROGRESS"] }, OR: [{ dueDate: dateFromKey(today) }, { dueDate: null }] },
+        select: { title: true },
+        take: 60,
+      }),
+      prisma.habit.findMany({ where: { userId, isActive: true }, select: { title: true }, take: 40 }),
+    ])
+    const outdoor = [...new Set([...habits, ...tasks].map((x) => x.title).filter(outdoorThing))]
+    const had = await prisma.entry.findFirst({ where: { userId, kind: "RAIN", archivedAt: null, date: dateFromKey(today) } })
+    if (!had) await prisma.entry.create({ data: { userId, kind: "RAIN", title: "Rain", topic: OTHER_TOPIC, date: dateFromKey(today) } })
+    return said(rainReply(outdoor))
+  }
+
+  if (s.kind === "INVEST") return { role: "FRIEND" as const, reply: investReply(), actions: [], usedAi: false }
+  if (s.kind === "CANT_SLEEP") return { role: "FRIEND" as const, reply: cantSleepReply(), actions: [], usedAi: false }
+
+  if (s.kind === "HIKE") {
+    const kept = await keepEntry(userId, "WIN", "A salary hike", "A win")
+    return { role: "FRIEND" as const, reply: hikeReply(), actions: [kept], usedAi: false }
+  }
+
+  if (s.kind === "COURSE") {
+    // The course becomes a goal in the area it belongs to: one named in it,
+    // else a learning or work area, else their first active one.
+    const areas = await prisma.area.findMany({ where: { userId, isActive: true }, orderBy: { order: "asc" }, select: { id: true, name: true } })
+    if (!areas.length) return said(`Noted: ${s.title}. Add an area for it first (Life → Add an area), then tell me again and its sections become milestones.`)
+    const low = s.title.toLowerCase()
+    const area =
+      areas.find((a) => low.includes(a.name.toLowerCase())) ??
+      areas.find((a) => /learn|study|skill|career|work|growth|mind/i.test(a.name)) ??
+      areas[0]!
+    const goal = await prisma.goal.create({ data: { userId, areaId: area.id, title: s.title.slice(0, 120), status: "ACTIVE", activatedAt: new Date() } })
+    const undo: UndoPayload[] = [{ kind: "RESTORE_FIELDS", model: "goal", id: goal.id, prev: { status: "ABANDONED" } }]
+    if (s.sections.length >= 2) undo.push(...(await createMilestones(userId, { id: goal.id, areaId: area.id }, s.sections, false)).undo)
+    const ev = await recordActivity(userId, {
+      type: "CREATED",
+      itemType: "MILESTONE",
+      itemId: goal.id,
+      title: s.sections.length >= 2 ? `${s.title}: ${s.sections.length} sections as milestones` : s.title,
+      source: "CHAT",
+      undo: { kind: "MANY", items: undo },
+    })
+    const action = { type: "RECORDED" as const, id: goal.id, title: s.title, topic: area.name, activityId: ev?.id ?? undefined }
+    return said(
+      s.sections.length >= 2
+        ? `${s.title} is a goal in ${area.name}, with its ${s.sections.length} sections as milestones, in order. The first is "${s.sections[0]}".`
+        : `${s.title} is a goal in ${area.name}. Send me its sections (the contents list, or a photo of it in Give) and each becomes a milestone.`,
+      [action],
+    )
   }
 
   // Comparing: what's theirs lately, from wins they kept and things they finished.
