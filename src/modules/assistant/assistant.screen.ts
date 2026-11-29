@@ -66,5 +66,5 @@ export const screenIntent = (text: string): ScreenIntent | null => {
 export const ACCOUNT_TEXT = {
   SHELF: "Saves are sorted on the Saved screen, not by chat yet. Open Notes, then Saved, tap the save, and choose when it should come back. Anything you share to Ally lands there too.",
   SIGN_OUT: "I can't sign you out from chat. Open You, then Sign out at the bottom.",
-  EXPORT: "I can't send your data from chat. Open You, then Account and data, and tap Export.",
+  EXPORT: "I can't send your data from chat. Open You, then Account and privacy, and tap Download my data.",
 }

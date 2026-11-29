@@ -191,7 +191,7 @@ export const momentSaid = (text: string, todayKey: string): Moment | null => {
       mode: "BUSY",
       untilKey: addDays(todayKey, 14),
       reply:
-        "I'm sorry. That's heavy, and it takes time. For the next two weeks Ally keeps things light: only the smallest version of anything. Writing it out helps some people (You → Private stays on this phone). Say \"back to normal\" whenever you want.",
+        "I'm sorry. That's heavy, and it takes time. For the next two weeks Ally keeps things light: only the smallest version of anything. Writing it out helps some people (You → Everything else → Private stays on this phone). Say \"back to normal\" whenever you want.",
     }
   }
 

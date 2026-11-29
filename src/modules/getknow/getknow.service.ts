@@ -108,7 +108,7 @@ const applyDay = async (userId: string, events: KnowEvent[]): Promise<string | n
   const workDays = workDay ? [1, 2, 3, 4, 5] : []
   if (workDays.length) await setScheduleService(userId, workDays, workDay, "APP")
   await setScheduleService(userId, [0, 1, 2, 3, 4, 5, 6].filter((d) => !workDays.includes(d)), offDay, "APP")
-  return `Your days are set: up at ${nice(wake)}${office ? `, work ${nice(office.start)} to ${nice(office.end)} on weekdays` : ""}, bed around ${nice(sleep)}. You can change this any time in You, Your day.`
+  return `Your days are set: up at ${nice(wake)}${office ? `, work ${nice(office.start)} to ${nice(office.end)} on weekdays` : ""}, bed around ${nice(sleep)}. You can change this any time in You, under Your day shape.`
 }
 
 export interface KnowResult {
@@ -161,7 +161,7 @@ export const answerKnowService = async (userId: string, id: string, input: { ans
     case "help": {
       const focus = HELP_BY_CHIP[lower]
       if (focus) await upsertSettings(userId, { focus })
-      return { message: "Got it. I'll lead with that. You can change it in You, How Ally works for you.", retry: false }
+      return { message: "Got it. I'll lead with that.", retry: false }
     }
     case "focus_time": {
       await remember(userId, `Works and thinks best in the ${answer.toLowerCase().replace(/^late at night$/, "late night")}`, "PREFERENCE", answer)

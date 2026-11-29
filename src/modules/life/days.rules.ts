@@ -105,7 +105,7 @@ export const investReply = (): string =>
 const CANT_SLEEP = /^(?:i\s+)?(?:can'?t|cannot|couldn'?t|unable\s+to)\s+sleep\b.{0,60}$|^(?:not\s+able\s+to\s+sleep|still\s+awake|mind\s+(?:is\s+)?racing)\b.{0,60}$/i
 
 export const cantSleepReply = (): string =>
-  "Put whatever's going round on paper: You → Private keeps it on this phone only; it is never sent. Then it can wait for the morning. Nothing else is asked tonight."
+  "Put whatever's going round on paper: You → Everything else → Private keeps it on this phone only; it is never sent. Then it can wait for the morning. Nothing else is asked tonight."
 
 export const hikeReply = (): string =>
   "Congratulations, that's yours: kept as a win. When you like, we can look at your money plan again: what goes to savings first, and one basics piece a week to learn. Say \"plan my money\" when you're ready. I'll only explain, never tell you what to buy."

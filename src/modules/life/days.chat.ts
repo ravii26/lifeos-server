@@ -52,7 +52,7 @@ const foodChat = async (userId: string, text: string) => {
   const t = text.trim()
   if (FOOD_ON.test(t)) {
     await setFood(userId, { on: true })
-    return said('Food log is on. Say what you ate, like "had 2 eggs and dal for lunch". Set a protein target in You → Food log, or turn it off there.')
+    return said('Food log is on. Say what you ate, like "had 2 eggs and dal for lunch". Tap Food today on Now to set a protein target or turn it off.')
   }
   if (FOOD_OFF.test(t)) {
     await setFood(userId, { on: false })
