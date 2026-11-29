@@ -52,6 +52,15 @@ export const toldPlainly = (text: string): Told | null => {
   return { title: t.slice(0, 200), dayOffset: YESTERDAY.test(t) ? -1 : 0, numbers: numbersWithUnits(t) }
 }
 
+/** Shorthand with sets and reps, without "log" (CP1): "bench 52.5 3x8", "pushups 3x15", "squat 60kg 5x5". */
+const SHORTHAND = /^([a-z][a-z .'-]{1,30}?)\s+(?:\d+(?:\.\d+)?\s*(?:kg|kgs|lb|lbs)?\s+)?\d{1,2}\s*[x×*]\s*\d{1,3}(?:\s*[x×*]\s*\d{1,3})?$/i
+
+export const toldShorthand = (text: string): Told | null => {
+  const t = text.trim().replace(/[.!]+$/, "")
+  if (!SHORTHAND.test(t)) return null
+  return { title: t.slice(0, 200), dayOffset: 0, numbers: numbersWithUnits(t) }
+}
+
 export const toldByCode = (text: string): Told | null => {
   const m = OPENING.exec(text.trim())
   const title = m?.[1]?.replace(/\s+/g, " ").replace(/[.]+$/, "").trim()

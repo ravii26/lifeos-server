@@ -30,6 +30,7 @@ import { addedReply, resolveList } from "../allynote/lists.rules.js"
 import { getClock } from "../now/now.service.js"
 import { ingredientsFromMeals } from "./assistant.diet.ai.js"
 import type { ChatResult } from "./assistant.chat.js"
+import { foodToday } from "../life/food.service.js"
 
 const reply = (text: string, actions: ChatResult["actions"] = []): ChatResult => ({ role: "ASSISTANT", reply: text, actions, usedAi: false })
 
@@ -54,12 +55,16 @@ const save = async (userId: string, intent: Extract<DietIntent, { kind: "SET" }>
 
 const ask = async (userId: string, intent: Extract<DietIntent, { kind: "ASK" }>): Promise<ChatResult | null> => {
   const { meta } = await loadDiet(userId)
-  if (!meta) return null // no diet set: the person's taught notes may answer
+  // With the food log on (FD8): the protein left today, from foods they already eat.
+  const food = intent.day === "TODAY" ? await foodToday(userId).catch(() => null) : null
+  const left = food?.on && food.target ? Math.max(0, food.target - food.protein) : null
+  const proteinLine = left === null ? "" : left === 0 ? " Protein for today is covered." : ` About ${left} g protein left today; ${food!.usual.length ? `${food!.usual.join(", ")} would cover some of it` : "something with dal, curd, paneer or eggs would cover some of it"}.`
+  if (!meta) return proteinLine ? reply(proteinLine.trim()) : null // no diet set: the person's taught notes may answer
   const c = await getClock(userId)
   const weekday = intent.day === "TODAY" ? c.weekday : intent.day === "TOMORROW" ? (c.weekday + 1) % 7 : intent.day
   // Today: what they said they ate wins over the usual day.
   const told = intent.day === "TODAY" ? toldMeals((await todaysFood(userId, c.todayKey)).map((e) => e.title)) : {}
-  return reply(askReply(meta, weekday, dayLabel(intent.day), intent.meal, told))
+  return reply(`${askReply(meta, weekday, dayLabel(intent.day), intent.meal, told)}${proteinLine}`)
 }
 
 const todaysFood = (userId: string, todayKey: string) =>

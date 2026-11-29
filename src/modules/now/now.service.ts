@@ -9,6 +9,7 @@ import prisma from "../../lib/prisma.js"
 import { neverWords, rainyToday } from "../life/days.chat.js"
 import { afterBigEffort, lighterSize, neverOffered, outdoorThing, rainVersion } from "../life/days.rules.js"
 import { addDays as addDaysKey } from "../life/life.rules.js"
+import { heldExactly } from "../entry/plan.change.rules.js"
 import { recordActivity, type UndoPayload } from "../activity/activity.service.js"
 import { localToUtc } from "../assistant/assistant.capture.js"
 import { env } from "../../config/env.config.js"
@@ -121,6 +122,28 @@ const parseSizes = (v: unknown): HabitSize[] =>
 
 const asBlock = (v: string | null): Block | null =>
   v && ["MORNING", "COMMUTE", "OFFICE", "GYM", "EVENING", "NIGHT"].includes(v) ? (v as Block) : null
+
+/**
+ * A heavy week right after a rest week (DS13): last week had under a quarter
+ * of what the areas plan for a week, so Monday and Tuesday offer smaller
+ * versions first. Nothing is said about last week.
+ */
+export const restWeekBefore = (o: { weekday: number; lastWeekMinutes: number; plannedWeekMinutes: number }): boolean =>
+  (o.weekday === 1 || o.weekday === 2) && o.plannedWeekMinutes >= 120 && o.lastWeekMinutes < o.plannedWeekMinutes * 0.25
+
+const easingBack = async (userId: string, c: Clock): Promise<boolean> => {
+  if (c.weekday !== 1 && c.weekday !== 2) return false
+  const monday = addDaysKey(c.todayKey, -(c.weekday - 1))
+  const [areas, { doneMinutes }] = await Promise.all([
+    prisma.area.findMany({ where: { userId, isActive: true, tier: { not: "LATER" } }, select: { weeklyMinutes: true } }),
+    import("../week/week.service.js"),
+  ])
+  const planned = areas.reduce((s, a) => s + (a.weeklyMinutes ?? 0), 0)
+  if (planned < 120) return false
+  const last = await doneMinutes(userId, c.tz, addDaysKey(monday, -7), addDaysKey(monday, -1))
+  const lastWeekMinutes = [...last.values()].reduce((s, days) => s + [...days.values()].reduce((x, y) => x + y, 0), 0)
+  return restWeekBefore({ weekday: c.weekday, lastWeekMinutes, plannedWeekMinutes: planned })
+}
 
 export const lastActiveGapDays = async (userId: string, c: Clock): Promise<number> => {
   const last = await prisma.activityEvent.findFirst({
@@ -305,6 +328,8 @@ export const loadCandidates = async (userId: string, c: Clock, opts: { ahead?: b
   return [...fromTasks, ...fromHabits, ...fromTargets, ...fromEntries]
     .filter((x) => !holds.has(x.sourceId) && !neverOffered(x.title, never))
     .map((x) => {
+      // A doctor's plan (LC6): held exactly, never smaller, lighter or swapped.
+      if (heldExactly(x.title)) return { ...x, minimum: null }
       if (rain && outdoorThing(x.title)) {
         const v = rainVersion(x.title, x.sizeMinutes)
         return { ...x, title: v.title, sizeMinutes: v.minutes, minimum: v.minimum }
@@ -404,7 +429,8 @@ export const getNowService = async (userId: string, opts: { minutes?: number | n
     mode,
     minutes,
     gapDays,
-    forceSmaller: opts.smallest === true,
+    // After a rest week, Monday and Tuesday ramp up gently (DS13): smaller versions first.
+    forceSmaller: opts.smallest === true || (await easingBack(userId, c).catch(() => false)),
     freeToday: remainingFreeToday(blocks, c.nowMin),
     // After a move the old overdue dates are gone, so rebuild what was loaded.
     candidates: moved ? await loadCandidates(userId, c) : candidates,

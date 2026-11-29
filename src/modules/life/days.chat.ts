@@ -12,6 +12,7 @@ import { addDays } from "./life.rules.js"
 import { cantSleepReply, comparingReply, daysSaid, hikeReply, investReply, outdoorThing, rainReply, WAIT_DAYS, waitingTitle } from "./days.rules.js"
 import { createMilestones } from "../milestone/milestone.service.js"
 import { foodOn, logFood, setFood } from "./food.service.js"
+import { workChat } from "./work.chat.js"
 import { foodSaid, targetSaid } from "./food.rules.js"
 import { callReply, momentSaid, peopleToCall } from "./moments.rules.js"
 import { setModeService } from "../now/now.service.js"
@@ -83,7 +84,42 @@ const momentsChat = async (userId: string, text: string, today: string) => {
       }),
       today,
     )
-    return { role: "FRIEND" as const, reply: callReply(m.kind === "LONELY" ? "LONELY" : "WHO_TO_CALL", people), actions: [], usedAi: false }
+    const kind = m.kind === "LONELY" || m.kind === "LONELY_NEW_CITY" ? m.kind : "WHO_TO_CALL"
+    return { role: "FRIEND" as const, reply: callReply(kind, people), actions: [], usedAi: false }
+  }
+  if (m.event) {
+    // Kept, and asked about once a week before (CP9); a family day is a quiet day (PP6).
+    const e = m.event
+    const title = `Get ready for ${e.title.charAt(0).toLowerCase()}${e.title.slice(1)}?`
+    const t = await prisma.task.create({ data: { userId, title, dueDate: dateFromKey(e.readyKey), dueKind: "ON", sizeMinutes: 10 } })
+    const undo: UndoPayload[] = [{ kind: "ARCHIVE_TASK", taskId: t.id }]
+    if (e.family) {
+      const day = await prisma.entry.create({ data: { userId, kind: "BIGDAY", title: e.title.slice(0, 200), topic: OTHER_TOPIC, date: dateFromKey(e.dayKey) } })
+      undo.push({ kind: "REMOVE_ENTRY", entryId: day.id })
+    }
+    const ev = await recordActivity(userId, { type: "CREATED", itemType: "TASK", itemId: t.id, title: e.title, source: "CHAT", undo: { kind: "MANY", items: undo } })
+    return said(m.reply, [{ type: "RECORDED", id: t.id, title: e.title, topic: OTHER_TOPIC, activityId: ev?.id ?? undefined }])
+  }
+  if (m.routine) {
+    const area = await prisma.area.findFirst({ where: { userId, isActive: true, name: { contains: "money", mode: "insensitive" } }, select: { id: true } })
+      ?? (await prisma.area.findFirst({ where: { userId, isActive: true }, orderBy: { order: "asc" }, select: { id: true } }))
+    if (!area) return said(`${m.reply} Add an area first (Life → Add an area), then say it again and it becomes a weekly routine.`)
+    const h = await prisma.habit.create({ data: { userId, areaId: area.id, title: m.routine.title, frequency: "WEEKLY", weeklyTarget: m.routine.weekly, targetMinutes: 10, timeBlock: "EVENING" } })
+    const ev = await recordActivity(userId, { type: "CREATED", itemType: "HABIT", itemId: h.id, title: h.title, source: "CHAT", undo: { kind: "RESTORE_FIELDS", model: "habit", id: h.id, prev: { isActive: false } } })
+    return said(m.reply, [{ type: "RECORDED", id: h.id, title: h.title, topic: OTHER_TOPIC, activityId: ev?.id ?? undefined }])
+  }
+  if (m.target) {
+    // The plan updates and its milestones stay (GL10): only the words of the goal change.
+    const from = m.target.from.toLowerCase()
+    const goals = await prisma.goal.findMany({ where: { userId, status: "ACTIVE", parentId: null }, select: { id: true, title: true } })
+    const hit = goals.filter((g) => g.title.toLowerCase().includes(from))
+    if (hit.length !== 1) return null // not clear which goal: the rest of chat answers
+    const g = hit[0]!
+    const i = g.title.toLowerCase().indexOf(from)
+    const next = `${g.title.slice(0, i)}${m.target.to}${g.title.slice(i + from.length)}`
+    await prisma.goal.update({ where: { id: g.id }, data: { title: next } })
+    const ev = await recordActivity(userId, { type: "UPDATED", itemType: "PROJECT", itemId: g.id, title: next, source: "CHAT", undo: { kind: "RESTORE_FIELDS", model: "goal", id: g.id, prev: { title: g.title } } })
+    return said(`Updated: ${next}. Its milestones and what you've done stay as they are.`, [{ type: "RECORDED", id: g.id, title: next, topic: OTHER_TOPIC, activityId: ev?.id ?? undefined }])
   }
   if (m.mode && m.untilKey) {
     const r = await setModeService(userId, m.mode, m.untilKey, "CHAT")
@@ -94,6 +130,8 @@ const momentsChat = async (userId: string, text: string, today: string) => {
     if (r && "activityId" in r) actions.push({ type: "RECORDED", id: `quiet-${m.kind}`, title: `Quiet until ${m.quietUntil}`, topic: OTHER_TOPIC, activityId: (r as { activityId?: string }).activityId })
   }
   if (m.win) actions.push(await keepEntry(userId, "WIN", m.win, "A win"))
+  // A festival is remembered for ten days, so a number that rises is met calmly (FD7).
+  if (m.kind === "FESTIVAL") await prisma.entry.create({ data: { userId, kind: "FESTIVAL", title: "Festival", topic: OTHER_TOPIC, date: dateFromKey(m.untilKey ?? today) } })
   for (const title of m.steps ?? []) {
     const t = await prisma.task.create({ data: { userId, title, sizeMinutes: 15 } })
     const ev = await recordActivity(userId, { type: "CREATED", itemType: "TASK", itemId: t.id, title, source: "CHAT", undo: { kind: "ARCHIVE_TASK", taskId: t.id } })
@@ -106,6 +144,8 @@ const momentsChat = async (userId: string, text: string, today: string) => {
 export const daysChat = async (userId: string, text: string) => {
   const food = await foodChat(userId, text)
   if (food) return food
+  const work = await workChat(userId, text)
+  if (work) return work
   const today = (await getUserNow(userId)).isoDate
   const s = daysSaid(text, today)
   if (!s) return momentsChat(userId, text, today)

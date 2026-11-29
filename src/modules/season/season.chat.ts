@@ -16,7 +16,9 @@ const reply = (text: string, actions: ChatResult["actions"] = []): ChatResult =>
 const dateLabel = (key: string) => new Date(`${key}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
 
 export const seasonChat = async (userId: string, text: string): Promise<ChatResult | null> => {
-  const intent = seasonIntent(text)
+  // "…anyway": the answer to "a third focus, okay anyway?" (GL8).
+  const anyway = /\s+anyway[.!]?$/i.test(text.trim())
+  const intent = seasonIntent(text.trim().replace(/\s+anyway([.!]?)$/i, "$1"))
   if (!intent) return null
   const areas = await prisma.area.findMany({ where: { userId, isActive: true }, select: { id: true, name: true } })
   const found = matchAreas(intent.name, areas)
@@ -48,14 +50,17 @@ export const seasonChat = async (userId: string, text: string): Promise<ChatResu
 
   const out = intent.instead ? matchAreas(intent.instead, areas) : []
   if (intent.instead && out.length !== 1) return reply(`I couldn't tell which area "${intent.instead}" is. Try its exact name.`)
-  const r = await moveAreaService(userId, area.id, { tier: "MAIN", ...(out[0] && { swapOutId: out[0].id }) })
+  const r = await moveAreaService(userId, area.id, { tier: "MAIN", ...(out[0] && { swapOutId: out[0].id }), force: anyway })
   if (!r.moved) {
-    // Never a silent third focus: the person picks what makes room.
-    return reply(`That would be a third focus. ${r.current.map((c) => c.name).join(" and ")} are in focus now. Which one makes room? It gets parked, not deleted.`, [
+    // Never a silent third focus, and never a refusal: said once, then theirs to decide.
+    return reply(`That would be a third focus, next to ${r.current.map((c) => c.name).join(" and ")}: more hours than you usually have free. Okay anyway, or should one make room? It gets parked, not deleted.`, [
       {
         type: "ASK",
-        question: "Which one makes room?",
-        options: r.current.map((c) => ({ id: c.id, title: `Make ${area.name} my focus instead of ${c.name}`, command: true })),
+        question: "Okay anyway?",
+        options: [
+          { id: `${area.id}-anyway`, title: `Make ${area.name} my focus anyway`, command: true },
+          ...r.current.map((c) => ({ id: c.id, title: `Make ${area.name} my focus instead of ${c.name}`, command: true })),
+        ],
       },
     ])
   }

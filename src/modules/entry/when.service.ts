@@ -5,12 +5,24 @@ import { dateFromKey } from "../../shared/utils/time.util.js"
 import { getClock, getDay } from "../now/now.service.js"
 import { recall, type Past } from "./record.rules.js"
 import type { NumberValue } from "./entry.rules.js"
+import type { PlanChange } from "./plan.change.rules.js"
 import { addDays, asksNow, dayAsked, dayReply, plansFor, todayView, whatNow, type Plan, type When } from "./when.rules.js"
 
 const dayOf = (d: Date) => d.toISOString().slice(0, 10)
 
 const loadPlans = (userId: string): Promise<Plan[]> =>
   prisma.entry.findMany({ where: { userId, kind: "PLAN", archivedAt: null }, select: { title: true, detail: true, topic: true, days: true, time: true }, take: 500 })
+
+/** This week's changes to their own plans: swaps and moves (plan.change.rules.ts). */
+export const loadChanges = async (userId: string): Promise<PlanChange[]> => {
+  const since = new Date(Date.now() - 8 * 86_400_000)
+  const rows = await prisma.entry.findMany({
+    where: { userId, kind: { in: ["PLAN_SWAP", "PLAN_MOVE"] }, archivedAt: null, date: { gte: since } },
+    orderBy: { createdAt: "asc" },
+    select: { kind: true, date: true, title: true, detail: true },
+  })
+  return rows.map((r) => ({ kind: r.kind as PlanChange["kind"], date: dayOf(r.date!), title: r.title, detail: r.detail }))
+}
 
 const loadPast = async (userId: string): Promise<Past[]> => {
   const rows = await prisma.entry.findMany({
@@ -24,7 +36,7 @@ const loadPast = async (userId: string): Promise<Past[]> => {
 
 export const loadWhen = async (userId: string): Promise<When> => {
   const c = await getClock(userId)
-  const [blocks, plans, past, tasks] = await Promise.all([
+  const [blocks, plans, past, tasks, changes] = await Promise.all([
     getDay(userId, c.weekday),
     loadPlans(userId),
     loadPast(userId),
@@ -34,14 +46,15 @@ export const loadWhen = async (userId: string): Promise<When> => {
       take: 100,
       select: { title: true, dueDate: true },
     }),
+    loadChanges(userId),
   ])
-  return { today: c.todayKey, nowMin: c.nowMin, blocks, plans, past, due: tasks.filter((t) => t.dueDate).map((t) => ({ title: t.title, day: dayOf(t.dueDate!) })) }
+  return { today: c.todayKey, nowMin: c.nowMin, blocks, plans, past, changes, due: tasks.filter((t) => t.dueDate).map((t) => ({ title: t.title, day: dayOf(t.dueDate!) })) }
 }
 
 /** One day's planned things, for the notifications. */
 export const dayPlans = async (userId: string, date: string, isToday: boolean) => {
-  const [plans, past] = await Promise.all([loadPlans(userId), isToday ? loadPast(userId) : Promise.resolve([])])
-  return plansFor({ today: isToday ? date : "", nowMin: 0, blocks: [], plans, past, due: [] }, date)
+  const [plans, past, changes] = await Promise.all([loadPlans(userId), isToday ? loadPast(userId) : Promise.resolve([]), loadChanges(userId)])
+  return plansFor({ today: isToday ? date : "", nowMin: 0, blocks: [], plans, past, due: [], changes }, date)
 }
 
 /** What Today shows from their own things. */

@@ -68,6 +68,7 @@ export interface AreaOverviewItem {
     trend: string
     message: string
     points: { value: number; at: string }[]
+    afterFestival: boolean
   }[]
 }
 
@@ -84,6 +85,10 @@ export const getAreasOverviewService = async (userId: string, now: Date = new Da
   const todayKey = todayKeyInTz(tz, now)
   const weekStart = weekStartKey(todayKey)
   const since = addUtcDays(dateFromKey(todayKey), -LOOKBACK_DAYS)
+  const afterFestival = !!(await prisma.entry.findFirst({
+    where: { userId, kind: "FESTIVAL", archivedAt: null, date: { gte: addUtcDays(dateFromKey(todayKey), -10), lte: dateFromKey(todayKey) } },
+    select: { id: true },
+  }))
 
   const [areas, tasks, habits, projects, goals, timed, sessions, schedule, rounds, edits] = await Promise.all([
     prisma.area.findMany({ where: { userId, isActive: true }, orderBy: { order: "asc" } }),
@@ -267,6 +272,8 @@ export const getAreasOverviewService = async (userId: string, now: Date = new Da
             trend: s.trend,
             message: s.message,
             points: lastPoints(m.entries),
+            // A festival in the last ten days (FD7): the app says it usually settles.
+            afterFestival,
           }
         }),
       reworking: reworking(

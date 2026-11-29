@@ -4,7 +4,8 @@ import prisma from "../../lib/prisma.js"
 import { dayPlans } from "../entry/when.service.js"
 import { alsoMoves, personToCall } from "../life/life.rules.js"
 import { freeTimeService } from "./free.service.js"
-import { freePick, type OnePick } from "./freepick.rules.js"
+import { alternateAreas, freePick, morningFirst, type OnePick } from "./freepick.rules.js"
+import { localDayStartMs } from "../../shared/utils/time.util.js"
 import { getClock, getDay } from "./now.service.js"
 import { toMin } from "./now.rules.js"
 import type { Energy } from "./free.rules.js"
@@ -30,7 +31,21 @@ export const freePickService = async (userId: string, o: { energy: Energy; index
   )
   // Their own planned things are already among the picks (loadCandidates); only
   // ones the free-time rules left out are added, so nothing shows twice.
-  const picks = free.kind === "PICK" ? free.picks : []
+  const raw = free.kind === "PICK" ? free.picks : []
+  // Started this morning and left open (MO4), first; two areas alternate across the week (GL9).
+  const dayStart = new Date(localDayStartMs(c.todayKey, c.tz))
+  const [started, lastDone] = await Promise.all([
+    c.nowMin >= 12 * 60
+      ? prisma.timeEntry.findMany({ where: { userId, itemType: "TASK", startedAt: { gte: dayStart, lt: new Date(dayStart.getTime() + 12 * 3_600_000) } }, select: { itemId: true } })
+      : Promise.resolve([]),
+    prisma.task.findMany({ where: { userId, status: "COMPLETED", completedAt: { gte: new Date(dayStart.getTime() - 7 * 86_400_000) } }, select: { areaId: true, completedAt: true } }),
+  ])
+  const openIds = new Set(
+    (await prisma.task.findMany({ where: { userId, id: { in: started.map((s) => s.itemId!).filter(Boolean) }, status: { in: ["TODO", "IN_PROGRESS"] } }, select: { id: true } })).map((t) => t.id),
+  )
+  const last = new Map<string, string>()
+  for (const t of lastDone) if (t.areaId) last.set(t.areaId, [last.get(t.areaId) ?? "", t.completedAt!.toISOString()].sort().pop()!)
+  const picks = morningFirst(alternateAreas(raw, last), openIds)
   const shown = new Set(picks.filter((p) => p.sourceType === "ENTRY").map((p) => p.sourceId))
   const pick = freePick({ energy: o.energy, own: own.filter((p) => !p.time && !shown.has(p.title)), picks, index: o.index, person })
   if (pick.kind !== "PICK" || pick.sourceType === "PERSON") return pick

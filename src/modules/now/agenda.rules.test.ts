@@ -84,9 +84,12 @@ describe("what Ally sends unasked", () => {
     }
   })
 
-  it("silent, sick, travelling or on holiday: nothing", () => {
-    const full = { own: [plan("take medicine", "14:00")], suggested }
+  it("silent, sick, travelling or on holiday: nothing, except a doctor's plan at its time (LC6)", () => {
+    const full = { own: [plan("call the plumber", "14:00")], suggested }
     for (const over of [{ level: "SILENT" as const }, { mode: "SICK" as const }, { mode: "TRAVEL" as const }, { mode: "HOLIDAY" as const }]) expect(agendaForDay(day({ ...full, ...over }))).toEqual([])
+    const meds = { own: [plan("take medicine", "14:00")], suggested }
+    expect(agendaForDay(day({ ...meds, level: "SILENT" }))).toEqual([])
+    for (const mode of ["SICK", "TRAVEL", "HOLIDAY"] as const) expect(agendaForDay(day({ ...meds, mode })).map((i) => i.title)).toEqual(["take medicine"])
   })
 
   it("sends nothing already past, and never more than the limit", () => {

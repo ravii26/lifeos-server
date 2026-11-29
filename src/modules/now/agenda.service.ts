@@ -13,6 +13,8 @@ import { formatAmount } from "./brain.rules.js"
 import { mondayOf, weeklyTargets } from "./brain.service.js"
 import { suggestDay, type DayBlock, type Mode } from "./now.rules.js"
 import { dayPlans } from "../entry/when.service.js"
+import { fadesFromMorning, planRecord } from "../entry/plan.change.rules.js"
+import { addDays as addDaysKey } from "../life/life.rules.js"
 import { bigDayOn } from "../life/days.chat.js"
 import { getClock, getDay, getMode, lastActiveGapDays, loadCandidates, type Clock } from "./now.service.js"
 
@@ -125,7 +127,25 @@ const dayInput = async (
     own,
     trying,
     bigDay,
+    ...(o.isToday ? await morningFades(userId, c.todayKey).catch(() => ({ faded: [], fadedNow: [] })) : {}),
   }
+}
+
+/** Plans done on most of their days for four weeks fade from the morning list (MO7), said once. */
+const morningFades = async (userId: string, todayKey: string) => {
+  const since = dateFromKey(addDaysKey(todayKey, -29))
+  const [plans, past, told] = await Promise.all([
+    prisma.entry.findMany({ where: { userId, kind: "PLAN", archivedAt: null }, select: { title: true, detail: true, topic: true, days: true, time: true }, take: 300 }),
+    prisma.entry.findMany({ where: { userId, kind: "HAPPENED", archivedAt: null, date: { gte: since } }, select: { title: true, date: true }, take: 600 }),
+    prisma.entry.findMany({ where: { userId, kind: "PLAN_FADED", archivedAt: null }, select: { title: true, createdAt: true } }),
+  ])
+  const already = new Set(told.map((t) => t.title))
+  const record = planRecord(plans, past.map((p) => ({ title: p.title, day: p.date!.toISOString().slice(0, 10) })), todayKey)
+  const fadedNow = record.filter((r) => fadesFromMorning(r) && !already.has(r.title)).map((r) => r.title)
+  for (const title of fadedNow) await prisma.entry.create({ data: { userId, kind: "PLAN_FADED", title, topic: "Other" } })
+  // Said on the day it was noticed, however often the day is worked out again.
+  const toldToday = told.filter((t) => Date.now() - t.createdAt.getTime() < 18 * 3_600_000).map((t) => t.title)
+  return { faded: [...already, ...fadedNow], fadedNow: [...fadedNow, ...toldToday] }
 }
 
 export const getAgendaService = async (userId: string, at?: string): Promise<AgendaDto> => {

@@ -6,7 +6,8 @@ import { meaningHits } from "../search/life-index.js"
 import { dateFromKey } from "../../shared/utils/time.util.js"
 import { recordActivity } from "../activity/activity.service.js"
 import { OTHER_TOPIC, type NumberValue } from "./entry.rules.js"
-import { lastFor, newBest, recall, steady, recallAsk, recallReply, toldByCode, toldPlainly, topicFor, STOPPED, type Past, type Told } from "./record.rules.js"
+import { followWhatYouDid } from "./plan.change.rules.js"
+import { lastFor, newBest, recall, steady, recallAsk, recallReply, toldByCode, toldPlainly, toldShorthand, topicFor, STOPPED, type Past, type Told } from "./record.rules.js"
 
 /** Parts of life they already have: what they gave before, then their areas. */
 const topicsOf = async (userId: string): Promise<string[]> => {
@@ -37,15 +38,30 @@ export const keepHappened = async (userId: string, told: Told, opts: { quote: st
   return { id: row.id, title: told.title, topic, activityId: ev?.id }
 }
 
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+/** GY6: when what they did is a later day's plan this week, that day gets today's plan. The line said, or null. */
+const followTheWeek = async (userId: string, did: string, topic: string) => {
+  const today = (await getUserNow(userId)).isoDate
+  const plans = await prisma.entry.findMany({ where: { userId, kind: "PLAN", archivedAt: null }, select: { title: true, detail: true, topic: true, days: true, time: true }, take: 500 })
+  const f = followWhatYouDid({ today, plans, did, topic: topic === OTHER_TOPIC ? null : topic })
+  if (!f) return null
+  const row = await prisma.entry.create({ data: { userId, kind: "PLAN_SWAP", title: f.swap.title, detail: f.swap.detail, topic, date: dateFromKey(f.swap.date) } })
+  await recordActivity(userId, { type: "UPDATED", itemType: "NOTE", itemId: row.id, title: `${f.planned} moves to ${WEEKDAY_NAMES[new Date(`${f.movedTo}T00:00:00Z`).getUTCDay()]}`, source: "CHAT", undo: { kind: "REMOVE_ENTRY", entryId: row.id } })
+  return `${f.planned} moves to ${WEEKDAY_NAMES[new Date(`${f.movedTo}T00:00:00Z`).getUTCDay()]}, so the week follows what you did.`
+}
+
 /** "log …" in chat, or null. */
 export const tellChat = async (userId: string, text: string) => {
   // "log …", or the same said plainly ("Raj paid 500").
-  const told = toldByCode(text) ?? toldPlainly(text)
+  const told = toldByCode(text) ?? toldShorthand(text) ?? toldPlainly(text)
   if (!told) return null
   const kept = await keepHappened(userId, told, { quote: text })
+  // Did something other than today's plan (GY6): the week follows what they did.
+  const follow = told.dayOffset === 0 ? await followTheWeek(userId, kept.title, kept.topic).catch(() => null) : null
   return {
     role: "ASSISTANT" as const,
-    reply: `Kept: ${kept.title}${kept.topic === OTHER_TOPIC ? "" : ` (${kept.topic})`}.`,
+    reply: `Kept: ${kept.title}${kept.topic === OTHER_TOPIC ? "" : ` (${kept.topic})`}.${follow ? ` ${follow}` : ""}`,
     actions: [{ type: "RECORDED" as const, ...kept }],
     usedAi: false,
   }

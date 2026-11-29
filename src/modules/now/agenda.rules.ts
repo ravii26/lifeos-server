@@ -17,6 +17,7 @@
    separate and always come.
    ===================================================================== */
 import { bigDayMorning } from "../life/days.rules.js"
+import { heldExactly } from "../entry/plan.change.rules.js"
 import { toMin, type Block, type DayBlock, type Mode, type SuggestedBlock } from "./now.rules.js"
 
 export type Proactivity = "NORMAL" | "QUIETER" | "SILENT"
@@ -61,9 +62,21 @@ export interface AgendaDayInput {
   trying?: string | null
   // A big day they named ("interview tomorrow"): that morning says only that (days.rules.ts).
   bigDay?: string | null
+  // Plans that run by themselves (MO7): off the morning list; [fadedNow] is said once.
+  faded?: string[]
+  fadedNow?: string[]
 }
 
 export const MAX_PER_DAY = 8
+
+/** Free time starting this close to bedtime is for winding down (FR14). */
+export const WIND_DOWN_MIN = 60
+
+/** Bedtime after the free start, past midnight when it is (00:30 reads as 24:30). */
+const bedAfter = (blocks: DayBlock[], from: number) => {
+  const s = sleepMin(blocks)
+  return s < from ? s + 24 * 60 : s
+}
 
 const fmt = (m: number): string => {
   const h = Math.floor(m / 60) % 24
@@ -87,14 +100,28 @@ const freeStart = (blocks: DayBlock[]): DayBlock | null => blocks.find((b) => b.
 const own = (topic: string, detail: string | null): string => [detail, topic === "Other" ? "" : topic].filter(Boolean).join(" · ")
 
 export const agendaForDay = (d: AgendaDayInput): AgendaItem[] => {
-  if (d.level === "SILENT" || d.mode === "SICK" || d.mode === "TRAVEL" || d.mode === "HOLIDAY" || !d.blocks.length) return []
   const done = (title: string) => ({ actions: [{ id: "DONE" as const, label: "Done" }], sourceType: "ENTRY" as const, sourceId: title })
+  const timed = (p: AgendaDayInput["own"][number]): AgendaItem => ({
+    key: `${d.dayKey}:DUE:${p.time}:${p.title}`,
+    kind: "DUE",
+    dayKey: d.dayKey,
+    atMin: toMin(p.time!),
+    title: p.title,
+    // A doctor's plan (LC6) is said as given.
+    body: heldExactly(p.title) ? ["As your doctor gave it.", own(p.topic, p.detail)].filter(Boolean).join(" ") : own(p.topic, p.detail),
+    ...done(p.title),
+  })
+  // Sick, travelling or on holiday: nothing unasked, but a doctor's plan still comes at its time (LC6).
+  if (d.level === "SILENT" || !d.blocks.length) return []
+  if (d.mode === "SICK" || d.mode === "TRAVEL" || d.mode === "HOLIDAY") {
+    return d.own.filter((p) => p.time && heldExactly(p.title)).map(timed).filter((i) => i.atMin > d.nowMin).sort((a, b) => a.atMin - b.atMin)
+  }
 
   // Things with a time of their own, at that time.
   const items: AgendaItem[] = d.own
     .filter((p) => p.time)
     .slice(0, MAX_PER_DAY - 2)
-    .map((p) => ({ key: `${d.dayKey}:DUE:${p.time}:${p.title}`, kind: "DUE", dayKey: d.dayKey, atMin: toMin(p.time!), title: p.title, body: own(p.topic, p.detail), ...done(p.title) }))
+    .map(timed)
 
   const wake = wakeMin(d.blocks)
   const free = freeStart(d.blocks)
@@ -113,7 +140,12 @@ export const agendaForDay = (d: AgendaDayInput): AgendaItem[] => {
 
   // The morning card: today in a few lines. Never yesterday, numbers or a backlog.
   if (d.level === "NORMAL" && d.mode === "NORMAL" && !(d.busyUntilMin !== null && wake < d.busyUntilMin)) {
-    const lines = [...d.own].sort((a, b) => (a.time ?? "99:99").localeCompare(b.time ?? "99:99")).map((p) => (p.time ? `${fmt(toMin(p.time))} ${p.title}` : p.title))
+    const faded = new Set(d.faded ?? [])
+    const lines = [...d.own]
+      .filter((p) => !faded.has(p.title))
+      .sort((a, b) => (a.time ?? "99:99").localeCompare(b.time ?? "99:99"))
+      .map((p) => (p.time ? `${fmt(toMin(p.time))} ${p.title}` : p.title))
+    if (d.fadedNow?.length) lines.push(`${d.fadedNow[0]} runs by itself now, so it's off this list.`)
     if (dueToday.length) lines.push(`Due: ${list(dueToday, 2)}`)
     // A look in the morning makes the evening start easier: tonight's one thing, named early.
     const tonight = d.own.some((p) => !p.time) ? null : d.suggested.filter((b) => b.block === "EVENING" || b.block === "NIGHT").flatMap((b) => b.items)[0]?.title
@@ -123,8 +155,19 @@ export const agendaForDay = (d: AgendaDayInput): AgendaItem[] => {
     if (shape) lines.unshift(shape)
     if (d.trying) lines.push(`Trying: ${d.trying}`)
     if (lines.length) {
-      const more = lines.length - 3
-      items.push({ key: `${d.dayKey}:MORNING`, kind: "MORNING", dayKey: d.dayKey, atMin: wake, title: "Good morning", body: [...lines.slice(0, 3), ...(more > 0 ? [`and ${more} more`] : [])].join("\n"), actions: [] })
+      // A weekend day off (WK7): later (their own weekend wake), lighter (two lines), and said so.
+      const weekend = (d.weekday === 0 || d.weekday === 6) && !d.blocks.some((b) => b.block === "OFFICE")
+      const keep = weekend ? 2 : 3
+      const more = lines.length - keep
+      items.push({
+        key: `${d.dayKey}:MORNING`,
+        kind: "MORNING",
+        dayKey: d.dayKey,
+        atMin: wake,
+        title: weekend ? "A slower morning" : "Good morning",
+        body: [...lines.slice(0, keep), ...(more > 0 ? [`and ${more} more`] : [])].join("\n"),
+        actions: [],
+      })
     }
   }
 
@@ -137,7 +180,18 @@ export const agendaForDay = (d: AgendaDayInput): AgendaItem[] => {
   if (free && d.level === "NORMAL" && d.mode === "NORMAL" && !(d.busyUntilMin !== null && freeAt! < d.busyUntilMin)) {
     const planned = d.own.find((p) => !p.time)
     const picked = d.suggested.filter((b) => toMin(b.start) >= freeAt!).flatMap((b) => b.items)[0]
-    if (planned ?? picked) {
+    // Free time that starts within an hour of bedtime (FR14): a calm wind-down, never a study block.
+    if (bedAfter(d.blocks, freeAt!) - freeAt! <= WIND_DOWN_MIN) {
+      items.push({
+        key: `${d.dayKey}:FREE`,
+        kind: "FREE",
+        dayKey: d.dayKey,
+        atMin: freeAt! + (dueToday.length ? 10 : 0),
+        title: "Wind down?",
+        body: "Ten quiet minutes: tidy up, a slow stretch, or a few pages. Or just rest.",
+        actions: [],
+      })
+    } else if (planned ?? picked) {
       items.push({
         // A few minutes after any to-do message, so two don't arrive together.
         key: `${d.dayKey}:FREE`,

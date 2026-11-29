@@ -26,6 +26,8 @@ import { proposeTries } from "./life.ai.js"
 import { applyRoutine, proposeRoutine } from "./routine.service.js"
 import { DAYS } from "../entry/entry.rules.js"
 import { foodToday, setFood } from "./food.service.js"
+import { restChosen } from "./rest.service.js"
+import { moveMorningService } from "./move.service.js"
 import { applyLighter, decideTry, fadeHabit, ideaAction, rareAnswer, keepRule, keepWin, lifeView, parkIdea, setVision, startTry, stillWantAnswer } from "./life.service.js"
 
 const router = Router()
@@ -88,6 +90,12 @@ router.post("/still-want/:goalId", async (req: Request, res: Response) => {
   const b = parse(z.object({ choice: z.enum(["KEEP", "REST", "LET_GO"]) }), req.body)
   sendSuccess(res, "Done", await stillWantAnswer(req.user!.id, String(req.params.goalId), b.choice))
 })
+
+// POST /life/move-morning — a late wake: this morning's plans move to the evening, today only (RC5)
+router.post("/move-morning", async (req: Request, res: Response) => sendSuccess(res, "Moved", await moveMorningService(req.user!.id)))
+
+// POST /life/rest — "Rest" chosen in free time: kept once a day, so the week story counts it (GY12)
+router.post("/rest", async (req: Request, res: Response) => sendSuccess(res, "Rest", await restChosen(req.user!.id)))
 
 // GET /life/food — today's food log (only when turned on); PUT /life/food { on?, target? }
 router.get("/food", async (req: Request, res: Response) => sendSuccess(res, "Food", await foodToday(req.user!.id)))

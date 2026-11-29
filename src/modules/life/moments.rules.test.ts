@@ -87,3 +87,35 @@ describe("people to call", () => {
     expect(callReply("LONELY", [])).not.toMatch(BANNED)
   })
 })
+
+describe("events ahead, a new city, money basics, a changed target", () => {
+  it("someone's wedding in January: kept, asked about a week before (CP9)", () => {
+    const m = momentSaid("Rahul's sister's wedding in Jan", MON)!
+    expect(m.kind).toBe("EVENT")
+    expect(m.event).toEqual({ title: "Rahul's sister's wedding", dayKey: "2027-01-01", readyKey: "2026-12-25", family: true })
+    expect(m.reply).toContain("Ally asks once if anything needs getting ready")
+  })
+
+  it("a family function on Sunday: a quiet day, not today (PP6)", () => {
+    const m = momentSaid("family function on Sunday", MON)!
+    expect(m.kind).toBe("EVENT")
+    expect(m.event).toMatchObject({ title: "Family function", dayKey: "2026-12-06", family: true })
+    expect(momentSaid("family function today", MON)?.kind).toBe("FAMILY_EVENT")
+  })
+
+  it("lonely in a new city: people first (XP4)", () => {
+    expect(momentSaid("feeling lonely in this new city", MON)?.kind).toBe("LONELY_NEW_CITY")
+    expect(callReply("LONELY_NEW_CITY", [])).toMatch(/call home.*meetup/s)
+  })
+
+  it("money basics: a weekly routine, learning only (MN1)", () => {
+    const m = momentSaid("plan my money", MON)!
+    expect(m.routine).toEqual({ title: "One money basics piece, 10 min", weekly: 1 })
+    expect(m.reply).toMatch(/never tells you what to buy/)
+  })
+
+  it("a changed target keeps the plan (GL10)", () => {
+    expect(momentSaid("my target changed from 12 LPA to 15 LPA", MON)?.target).toEqual({ from: "12 LPA", to: "15 LPA" })
+    expect(momentSaid("goal is now 15 → 18", MON)?.target).toEqual({ from: "15", to: "18" })
+  })
+})

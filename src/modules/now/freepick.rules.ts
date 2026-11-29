@@ -95,6 +95,30 @@ const fromPerson = (p: { id: string; name: string; why: string }): Option => ({
 })
 
 /** The [index]th thing to offer for this energy, or rest when the list runs out. */
+/**
+ * Something started this morning and left open (MO4) comes first in the
+ * evening, linked to the morning in its why. The rest keep their order.
+ */
+export const morningFirst = (picks: FreePick[], startedThisMorning: Set<string>): FreePick[] => {
+  const i = picks.findIndex((p) => p.sourceType === "TASK" && startedThisMorning.has(p.sourceId))
+  if (i < 0) return picks
+  const p = picks[i]!
+  return [{ ...p, why: "You started this one this morning; pick up where you stopped." }, ...picks.slice(0, i), ...picks.slice(i + 1)]
+}
+
+/**
+ * Two goals on one night (GL9): when the first two picks are from different
+ * areas, the one done less recently this week goes first, so they alternate.
+ */
+export const alternateAreas = (picks: FreePick[], lastDoneKey: Map<string, string>): FreePick[] => {
+  if (picks.length < 2) return picks
+  const [a, b] = picks as [FreePick, FreePick]
+  if (!a.areaId || !b.areaId || a.areaId === b.areaId) return picks
+  const ka = lastDoneKey.get(a.areaId) ?? ""
+  const kb = lastDoneKey.get(b.areaId) ?? ""
+  return kb < ka ? [b, a, ...picks.slice(2)] : picks
+}
+
 export const freePick = (o: { energy: Energy; own: OwnPlan[]; picks: FreePick[]; index: number; person?: { id: string; name: string; why: string } | null }): OnePick => {
   const own = o.own.map(fromOwn)
   const picks = o.picks.map(fromPick)

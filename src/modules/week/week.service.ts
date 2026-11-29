@@ -135,7 +135,9 @@ export const getWeekService = async (userId: string, at?: string): Promise<WeekD
     take: 200,
     select: { topic: true, title: true },
   })
+  const restDays = await prisma.entry.count({ where: { userId, kind: "REST", archivedAt: null, date: { gte: dateFromKey(keys[0]!), lte: dateFromKey(todayKey) } } })
   const story = weekStory({
+    restDays,
     areas: overview.areas.map((a) => ({ name: a.name, mode: a.mode, minutes: a.minutes, days: days.filter((d) => d.done.some((x) => x.areaId === a.id)).length })),
     routines: routines.map((r) => ({ title: r.title, done: r.dots.filter((d) => d === "DONE").length })),
     happened,

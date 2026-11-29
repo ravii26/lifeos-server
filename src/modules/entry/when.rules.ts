@@ -7,6 +7,7 @@
 import { toMin, type DayBlock } from "../now/now.rules.js"
 import { dayWords, recall, type Past } from "./record.rules.js"
 import { DAYS, type Day } from "./entry.rules.js"
+import { applyChanges, type PlanChange } from "./plan.change.rules.js"
 
 export interface Plan {
   title: string
@@ -28,6 +29,8 @@ export interface When {
   plans: Plan[]
   due: Due[]
   past: Past[] // newest first
+  // This week's changes to their own plans (plan.change.rules.ts).
+  changes?: PlanChange[]
 }
 
 const dayCode = (date: string): Day => DAYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7]!
@@ -42,8 +45,8 @@ export const nightOf = (blocks: DayBlock[], nowMin: number): "before" | "after" 
   return toMin(last.end) < 24 * 60 && nowMin >= toMin(last.end) ? "after" : null
 }
 
-const plansOn = (plans: Plan[], date: string): Plan[] =>
-  plans.filter((p) => p.days.includes(dayCode(date))).sort((a, b) => (a.time ?? "99:99").localeCompare(b.time ?? "99:99"))
+const plansOn = (plans: Plan[], date: string, changes: PlanChange[] = []): Plan[] =>
+  applyChanges(plans.filter((p) => p.days.includes(dayCode(date))), date, changes).sort((a, b) => (a.time ?? "99:99").localeCompare(b.time ?? "99:99"))
 
 const words = (s: string): string[] => s.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 2)
 
@@ -67,12 +70,12 @@ export const whatNow = (w: When): string | null => {
   const night = nightOf(w.blocks, w.nowMin)
   if (night) {
     const next = night === "before" ? w.today : addDays(w.today, 1)
-    const first = plansOn(w.plans, next)[0]
+    const first = plansOn(w.plans, next, w.changes)[0]
     const first2 = first ? ` ${night === "before" ? "When you're up" : "Tomorrow first"}: ${named(first)}${first.time ? ` at ${first.time}` : ""}.` : ""
     return `It's your night. Sleep is the thing to do now.${first2}`
   }
 
-  const today = plansOn(w.plans, w.today).filter((p) => !doneToday(p, w))
+  const today = plansOn(w.plans, w.today, w.changes).filter((p) => !doneToday(p, w))
   const atWork = w.blocks.find((b) => w.nowMin >= toMin(b.start) && w.nowMin < toMin(b.end))?.block === "OFFICE"
 
   const timed = today.filter((p) => p.time)
@@ -92,7 +95,7 @@ export const whatNow = (w: When): string | null => {
 }
 
 /** The day's planned things; for today, without what they said they did. */
-export const plansFor = (w: When, date: string): Plan[] => plansOn(w.plans, date).filter((p) => date !== w.today || !doneToday(p, w))
+export const plansFor = (w: When, date: string): Plan[] => plansOn(w.plans, date, w.changes).filter((p) => date !== w.today || !doneToday(p, w))
 
 /** For Today: today's planned things, and the line about this moment. Nothing at night. */
 export const todayView = (w: When) => {
@@ -100,7 +103,7 @@ export const todayView = (w: When) => {
   return {
     night,
     now: night ? null : whatNow(w),
-    plans: night ? [] : plansOn(w.plans, w.today).map((p) => ({ title: p.title, detail: p.detail, topic: p.topic, time: p.time, done: doneToday(p, w) })),
+    plans: night ? [] : plansOn(w.plans, w.today, w.changes).map((p) => ({ title: p.title, detail: p.detail, topic: p.topic, time: p.time, done: doneToday(p, w) })),
   }
 }
 
@@ -131,7 +134,7 @@ export const dayAsked = (text: string, today: string): string | null => {
 }
 
 export const dayReply = (w: When, date: string): string | null => {
-  const plans = plansOn(w.plans, date)
+  const plans = plansOn(w.plans, date, w.changes)
   const due = w.due.filter((d) => d.day === date)
   if (!plans.length && !due.length) return null
   const label = date === w.today ? "Today" : date === addDays(w.today, 1) ? "Tomorrow" : dayWords(date, w.today)

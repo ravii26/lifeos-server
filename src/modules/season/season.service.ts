@@ -256,6 +256,8 @@ export interface MoveAreaInput {
   swapOutId?: string
   swapOutTier?: Tier
   swapOutUntil?: Date | null
+  // "Okay anyway" to a third focus (GL8): said once, then theirs to decide.
+  force?: boolean
 }
 
 // POST /season/areas/:id: move one area ("make English my focus", "park
@@ -269,7 +271,7 @@ export const moveAreaService = async (userId: string, areaId: string, input: Mov
   if (input.swapOutId && !out) throw new NotFoundError("Area not found")
 
   const check = checkPlaceChange(areas, areaId, input.tier, now, out?.id)
-  if (!check.ok) return { moved: false as const, full: check.full, current: check.current }
+  if (!check.ok && !input.force) return { moved: false as const, full: check.full, current: check.current }
 
   const laterUntil = input.tier === "LATER" ? (input.laterUntil ?? null) : null
   const outTier: Tier = input.swapOutTier && input.swapOutTier !== input.tier ? input.swapOutTier : "LATER"

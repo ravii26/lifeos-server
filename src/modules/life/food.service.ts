@@ -47,7 +47,7 @@ const parse = (detail: string | null): { grams: number; meal: string | null; ite
 export const foodToday = async (userId: string) => {
   const c = await getClock(userId)
   const on = await foodOn(userId)
-  if (!on) return { on: false, target: null, items: [], protein: 0, hint: null }
+  if (!on) return { on: false, target: null, items: [], protein: 0, hint: null, usual: [] as string[] }
   // A festival, travel or any different day: food hints pause (DS4).
   const set = await prisma.userSettings.findUnique({ where: { userId }, select: { mode: true, modeUntil: true } })
   const different = !!set && set.mode !== "NORMAL" && (!set.modeUntil || set.modeUntil.getTime() >= dateFromKey(c.todayKey).getTime())
@@ -69,6 +69,7 @@ export const foodToday = async (userId: string) => {
     target: goal,
     items: items.map((i) => ({ id: i.id, title: i.title, meal: i.meal, grams: i.grams })),
     protein,
+    usual: [...new Set(usual)].slice(0, 3),
     hint: different ? null : proteinHint({ hour: Math.floor(c.nowMin / 60), today: protein, target: goal, usual }),
   }
 }

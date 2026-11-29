@@ -96,6 +96,8 @@ export interface StoryIn {
   routines: { title: string; done: number }[]
   // What they told Ally happened this week, newest first.
   happened: { topic: string; title: string }[]
+  // Days they chose rest (GY12): it counts, said as rest.
+  restDays?: number
 }
 
 const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`)
@@ -121,5 +123,7 @@ export const weekStory = (s: StoryIn): string[] => {
     const more = titles.length - 1
     lines.push(`${topic === "Other" ? "" : `${topic}: `}${titles[0]}${more > 0 ? `, and ${more} more` : ""}.`)
   }
+  const rest = s.restDays ?? 0
+  if (rest > 0 && lines.length) lines.push(`Rest by choice on ${rest === 1 ? "one day" : `${rest} days`}. That counts.`)
   return lines.length ? lines.slice(0, 8) : ["A quiet week. Rest counts too."]
 }
