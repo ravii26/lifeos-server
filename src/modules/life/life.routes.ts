@@ -25,6 +25,7 @@ import { ValidationError } from "../../shared/utils/errors.util.js"
 import { proposeTries } from "./life.ai.js"
 import { applyRoutine, proposeRoutine } from "./routine.service.js"
 import { DAYS } from "../entry/entry.rules.js"
+import { foodToday, setFood } from "./food.service.js"
 import { applyLighter, decideTry, fadeHabit, ideaAction, rareAnswer, keepRule, keepWin, lifeView, parkIdea, setVision, startTry, stillWantAnswer } from "./life.service.js"
 
 const router = Router()
@@ -86,6 +87,13 @@ router.post("/win", async (req: Request, res: Response) => {
 router.post("/still-want/:goalId", async (req: Request, res: Response) => {
   const b = parse(z.object({ choice: z.enum(["KEEP", "REST", "LET_GO"]) }), req.body)
   sendSuccess(res, "Done", await stillWantAnswer(req.user!.id, String(req.params.goalId), b.choice))
+})
+
+// GET /life/food — today's food log (only when turned on); PUT /life/food { on?, target? }
+router.get("/food", async (req: Request, res: Response) => sendSuccess(res, "Food", await foodToday(req.user!.id)))
+router.put("/food", async (req: Request, res: Response) => {
+  const b = z.object({ on: z.boolean().optional(), target: z.number().int().min(0).max(300).nullable().optional() }).parse(req.body ?? {})
+  sendSuccess(res, "Food", await setFood(req.user!.id, b))
 })
 
 router.post("/rare/:habitId", async (req: Request, res: Response) => {

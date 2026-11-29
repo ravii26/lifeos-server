@@ -11,6 +11,11 @@ import { setProactivityService } from "../now/agenda.service.js"
 import { addDays } from "./life.rules.js"
 import { cantSleepReply, comparingReply, daysSaid, hikeReply, investReply, outdoorThing, rainReply, WAIT_DAYS, waitingTitle } from "./days.rules.js"
 import { createMilestones } from "../milestone/milestone.service.js"
+import { foodOn, logFood, setFood } from "./food.service.js"
+import { foodSaid, targetSaid } from "./food.rules.js"
+import { callReply, momentSaid, peopleToCall } from "./moments.rules.js"
+import { setModeService } from "../now/now.service.js"
+import { setBusyService } from "../now/brain.actions.js"
 import type { UndoPayload } from "../activity/activity.service.js"
 
 const said = (reply: string, actions: { type: "RECORDED"; id: string; title: string; topic: string; activityId?: string }[] = []) => ({
@@ -38,10 +43,72 @@ export const rainyToday = async (userId: string, dayKey: string): Promise<boolea
 export const bigDayOn = async (userId: string, dayKey: string): Promise<string | null> =>
   (await prisma.entry.findFirst({ where: { userId, kind: "BIGDAY", archivedAt: null, date: dateFromKey(dayKey) }, orderBy: { createdAt: "desc" }, select: { title: true } }))?.title ?? null
 
+const FOOD_ON = /^(?:please\s+)?(?:start|turn\s+on|switch\s+on|enable)\s+(?:logging\s+(?:my\s+)?food|(?:the\s+)?food\s+log(?:ging)?)[.!]?$/i
+const FOOD_OFF = /^(?:please\s+)?(?:stop|turn\s+off|switch\s+off|disable)\s+(?:logging\s+(?:my\s+)?food|(?:the\s+)?food\s+log(?:ging)?)[.!]?$/i
+
+/** The food log in Talk: on and off for anyone; meals and a target only once it's on. */
+const foodChat = async (userId: string, text: string) => {
+  const t = text.trim()
+  if (FOOD_ON.test(t)) {
+    await setFood(userId, { on: true })
+    return said('Food log is on. Say what you ate, like "had 2 eggs and dal for lunch". Set a protein target in You → Food log, or turn it off there.')
+  }
+  if (FOOD_OFF.test(t)) {
+    await setFood(userId, { on: false })
+    return said("Food log is off. Nothing about food will come up.")
+  }
+  if (!(await foodOn(userId))) return null
+  const goal = targetSaid(t)
+  if (goal) {
+    await setFood(userId, { target: goal })
+    return said(`Protein target: ${goal} g a day. If an evening looks short, one quiet line on Now, never a message.`)
+  }
+  const f = foodSaid(t)
+  if (!f) return null
+  const r = await logFood(userId, f.what, f.meal)
+  return said(r.reply, [{ type: "RECORDED", id: r.id, title: f.what, topic: OTHER_TOPIC, activityId: r.activityId }])
+}
+
+/** Different days, feelings and life changes in a sentence (moments.rules.ts). */
+const momentsChat = async (userId: string, text: string, today: string) => {
+  const m = momentSaid(text, today)
+  if (!m) return null
+  const actions: { type: "RECORDED"; id: string; title: string; topic: string; activityId?: string }[] = []
+  if (m.people) {
+    const rows = await prisma.allyNote.findMany({ where: { userId, collection: "People" }, select: { title: true, meta: true }, take: 200 })
+    const people = peopleToCall(
+      rows.map((p) => {
+        const last = Date.parse(String((p.meta as { lastContact?: string } | null)?.lastContact ?? ""))
+        return { name: p.title, lastKey: Number.isNaN(last) ? null : new Date(last).toISOString().slice(0, 10) }
+      }),
+      today,
+    )
+    return { role: "FRIEND" as const, reply: callReply(m.kind === "LONELY" ? "LONELY" : "WHO_TO_CALL", people), actions: [], usedAi: false }
+  }
+  if (m.mode && m.untilKey) {
+    const r = await setModeService(userId, m.mode, m.untilKey, "CHAT")
+    actions.push({ type: "RECORDED", id: `mode-${m.kind}`, title: `${m.mode.toLowerCase()} until ${m.untilKey}`, topic: OTHER_TOPIC, activityId: r.activityId })
+  }
+  if (m.quietUntil) {
+    const r = await setBusyService(userId, m.quietUntil, "CHAT").catch(() => null)
+    if (r && "activityId" in r) actions.push({ type: "RECORDED", id: `quiet-${m.kind}`, title: `Quiet until ${m.quietUntil}`, topic: OTHER_TOPIC, activityId: (r as { activityId?: string }).activityId })
+  }
+  if (m.win) actions.push(await keepEntry(userId, "WIN", m.win, "A win"))
+  for (const title of m.steps ?? []) {
+    const t = await prisma.task.create({ data: { userId, title, sizeMinutes: 15 } })
+    const ev = await recordActivity(userId, { type: "CREATED", itemType: "TASK", itemId: t.id, title, source: "CHAT", undo: { kind: "ARCHIVE_TASK", taskId: t.id } })
+    actions.push({ type: "RECORDED", id: t.id, title, topic: OTHER_TOPIC, activityId: ev?.id ?? undefined })
+  }
+  const feeling = ["LONELY", "FRUSTRATED", "GUILT", "HEART", "JOB_LOSS", "NEW_RELATIONSHIP"].includes(m.kind)
+  return { role: feeling ? ("FRIEND" as const) : ("ASSISTANT" as const), reply: m.reply, actions, usedAi: false }
+}
+
 export const daysChat = async (userId: string, text: string) => {
+  const food = await foodChat(userId, text)
+  if (food) return food
   const today = (await getUserNow(userId)).isoDate
   const s = daysSaid(text, today)
-  if (!s) return null
+  if (!s) return momentsChat(userId, text, today)
 
   if (s.kind === "PAUSE") {
     const set = await prisma.userSettings.findUnique({ where: { userId }, select: { proactivity: true } })
