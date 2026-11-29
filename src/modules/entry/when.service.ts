@@ -6,7 +6,7 @@ import { getClock, getDay } from "../now/now.service.js"
 import { recall, type Past } from "./record.rules.js"
 import type { NumberValue } from "./entry.rules.js"
 import type { PlanChange } from "./plan.change.rules.js"
-import { addDays, asksNow, dayAsked, dayReply, plansFor, todayView, whatNow, type Plan, type When } from "./when.rules.js"
+import { addDays, asksNow, dayAsked, daysNamed, dayReply, plansFor, todayView, whatNow, type Plan, type When } from "./when.rules.js"
 
 const dayOf = (d: Date) => d.toISOString().slice(0, 10)
 
@@ -83,7 +83,7 @@ export const keptFor = async (userId: string, message: string, today: string) =>
   const subject = message.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 2)
   const items = rows.map((r) => ({ kind: r.kind, topic: r.topic, title: r.title, detail: r.detail?.slice(0, 200) ?? null, days: r.days, time: r.time, date: r.date ? dayOf(r.date) : null, numbers: r.numbers }))
   const days = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
-  const near = [today, addDays(today, 1)].map((d) => days[new Date(`${d}T00:00:00Z`).getUTCDay()]!)
+  const near = [...[today, addDays(today, 1)].map((d) => days[new Date(`${d}T00:00:00Z`).getUTCDay()]!), ...daysNamed(message)]
   const matches = new Set(recall(subject, items.map((i) => ({ title: i.title, detail: i.detail, topic: i.topic, day: "", numbers: [] }))).map((p) => p.title))
   const picked = new Set([
     ...(subject.length ? items.filter((i) => matches.has(i.title)).slice(0, 30) : []),

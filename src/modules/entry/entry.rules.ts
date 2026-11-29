@@ -153,26 +153,35 @@ export const chunks = (text: string, size = CHUNK): string[] => {
 }
 
 const WEEKDAY = /^(mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?\s*[:\-–]\s*(.+)$/i
+// "Tuesday", "Tuesday:", "Tuesday - Back and biceps:" on a line of its own.
+const DAY_HEADING = /^(mon|tue(?:s)?|wed(?:nes)?|thu(?:r|rs)?|fri|sat(?:ur)?|sun)(?:day)?s?(?:\s*[\-–(]\s*([^:]*?)\)?)?\s*:?$/i
 
 /** Without AI: keep every line, sorted only by what is plain to see. */
 export const understandByCode = (text: string): Item[] => {
   let topic = OTHER_TOPIC
+  let under: { days: Day[]; label: string | null } | null = null
   const out: Item[] = []
   for (const raw of text.split(/\n|;/)) {
     const line = raw.replace(/^\s*([-*•]|\d+[.)])\s*/, "").trim()
     if (!line) continue
+    const heading = line.length <= 60 ? DAY_HEADING.exec(line) : null
+    if (heading) {
+      under = { days: validDays([heading[1]]), label: heading[2]?.trim() || null }
+      continue
+    }
     // A short line ending in ":" names what follows.
     if (/:$/.test(line) && line.length <= 60) {
       topic = line.slice(0, -1).trim() || OTHER_TOPIC
+      under = null
       continue
     }
     const day = WEEKDAY.exec(line)
     out.push({
-      kind: day ? "PLAN" : "LOOKUP",
+      kind: day || under ? "PLAN" : "LOOKUP",
       topic,
       title: (day ? day[2] : line).slice(0, 200),
-      detail: null,
-      days: day ? validDays([day[1]]) : [],
+      detail: day ? null : (under?.label ?? null),
+      days: day ? validDays([day[1]]) : (under?.days ?? []),
       time: null,
       date: null,
       numbers: [],

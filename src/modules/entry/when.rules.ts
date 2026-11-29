@@ -94,6 +94,10 @@ export const whatNow = (w: When): string | null => {
   return null
 }
 
+/** The weekdays named in a message, as plan day codes: what else the AI must be shown. */
+export const daysNamed = (text: string): Day[] =>
+  WEEKDAYS.flatMap((w, i) => (new RegExp(`\\b${w}`, "i").test(text) ? [DAYS[i]!] : []))
+
 /** The day's planned things; for today, without what they said they did. */
 export const plansFor = (w: When, date: string): Plan[] => plansOn(w.plans, date, w.changes).filter((p) => date !== w.today || !doneToday(p, w))
 
@@ -114,18 +118,26 @@ const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "satur
 const NOW_ASK = /^(?:so\s+)?(?:what(?:'s| is)? now|what next|what(?:'s| is) next|what (?:should|do|can) i (?:do|work on)(?: right)?(?: now| next)?|ab kya (?:karu|karun|karna hai)|what to do now)\s*\??$/i
 export const asksNow = (text: string): boolean => NOW_ASK.test(text.trim())
 
-// "What's on / needed / happening <day>", "what do I have <day>", "what should I pack <day>".
-const DAY_ASK = /^what(?:'s| is| do i (?:have|need)| should i (?:keep|pack|bring))\b.*?\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i
+// A question about a named day: "what's on tomorrow", "what I have to do on
+// Tuesday", "on Tuesday what should I do", "show my workout for Friday".
+const DAY_WORD = "(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
+const DAY_ASK = new RegExp(
+  `^(?:(?:so|and|ok(?:ay)?|hey)[, ]+)?(?:(?:on\\s+)?${DAY_WORD}[, ]+)?(?:what|which|show|tell me|give me)\\b.*$|^(?:my\\s+)?${DAY_WORD}(?:'s)?\\s+(?:plan|workout|schedule|timetable|list|routine)\\s*\\??$`,
+  "i",
+)
+const NAMED_DAY = new RegExp(`\\b${DAY_WORD}\\b`, "i")
 const HINDI_DAY = /^(aaj|kal) kya\b/i
+// Questions about something other than what the day holds.
+const OTHER_SUBJECT = /\b(eat|cook|say|call|wear|buy|study|read|watch|play|pay|spend|spent|did|was|were|happened|weather|time)\b/i
 
 /** The day they ask about, or null when it isn't a question about a day. */
 export const dayAsked = (text: string, today: string): string | null => {
   const t = text.trim()
-  const m = DAY_ASK.exec(t)
   const hindi = HINDI_DAY.exec(t)?.[1]?.toLowerCase()
+  const named = DAY_ASK.test(t) ? NAMED_DAY.exec(t)?.[1]?.toLowerCase() : undefined
   // "what should I eat today" is about food, not about the day: leave it.
-  if (!(m?.[1] || hindi) || t.split(/\s+/).length > 9 || /\b(eat|cook|say|call|wear|buy|study|read|watch|play|pay)\b/i.test(t)) return null
-  const word = hindi ?? m![1]!.toLowerCase()
+  if (!(named || hindi) || t.split(/\s+/).length > 12 || OTHER_SUBJECT.test(t)) return null
+  const word = hindi ?? named!
   if (word === "today" || word === "aaj") return today
   if (word === "tomorrow" || word === "kal") return addDays(today, 1)
   const wanted = WEEKDAYS.indexOf(word)

@@ -69,6 +69,12 @@ describe("a day", () => {
     expect(dayReply(when({ at: "21:00" }), "2026-11-28")).toBeNull()
   })
 
+  it("takes the ways people actually ask about a day", () => {
+    for (const q of ["What I have to do on Tuesday?", "what workout do I have on tuesday", "what should I do on Tuesday", "on Tuesday what do I have to do", "show my plan for Tuesday", "Tuesday workout?"]) {
+      expect(dayAsked(q, FRIDAY), q).toBe("2026-12-01")
+    }
+  })
+
   it("leaves other questions alone", () => {
     for (const q of ["what should I eat today?", "what did I spend today", "add milk tomorrow", "who should I call today?"]) expect(dayAsked(q, FRIDAY)).toBeNull()
   })

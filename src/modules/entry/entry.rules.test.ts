@@ -66,6 +66,14 @@ describe("without AI", () => {
   })
 })
 
+describe("a day written as a heading", () => {
+  it("covers the lines under it, as most weekly plans are written", () => {
+    const got = understandByCode("Monday - Chest:\nbench press\nTuesday\nsquats\nlunges")
+    expect(got.map((i) => [i.kind, i.days.join(), i.title])).toEqual([["PLAN", "MON", "bench press"], ["PLAN", "TUE", "squats"], ["PLAN", "TUE", "lunges"]])
+    expect(got[0]!.detail).toBe("Chest")
+  })
+})
+
 describe("long documents", () => {
   it("are cut between lines and lose nothing", () => {
     const text = Array.from({ length: 300 }, (_, i) => `line ${i} of a long document about something`).join("\n")

@@ -14,7 +14,7 @@ Each item:
 - "topic": the part of their life, 1 to 3 plain words, the same words for items that belong together.
 - "title": short, in their words.
 - "detail": the rest of what they wrote about it, or null.
-- "days": for a PLAN on weekdays, from ["MON","TUE","WED","THU","FRI","SAT","SUN"]; every day = all seven; otherwise [].
+- "days": for a PLAN on weekdays, from ["MON","TUE","WED","THU","FRI","SAT","SUN"]; every day = all seven; otherwise []. A day written as a heading ("Tuesday - Back") covers every line under it: each of those lines is a PLAN with that day.
 - "time": "HH:mm" if they gave one, else null.
 - "date": "YYYY-MM-DD" if they gave or clearly meant one, else null. Today is ${today} (${weekday}).
 - "numbers": [{"label", "value", "unit"}] for amounts they wrote, else [].

@@ -42,6 +42,7 @@ import { logChat } from "./assistant.log.js"
 import { keepHappened, tellChat } from "../entry/record.service.js"
 import { lifeChat } from "../life/life.chat.js"
 import { daysChat } from "../life/days.chat.js"
+import { forgetChat } from "../entry/forget.service.js"
 import { checkItem } from "../entry/entry.rules.js"
 import { keptFor, loadWhen } from "../entry/when.service.js"
 import { whatNow } from "../entry/when.rules.js"
@@ -1207,6 +1208,13 @@ export const assistantChat = async (
     return null
   })
   if (days) return days
+
+  // "Delete my gym plan": what they gave can be removed by saying so, with Undo.
+  const forgot = await forgetChat(userId, text).catch((err) => {
+    logger.warn("Forget failed:", err)
+    return null
+  })
+  if (forgot) return forgot
 
   // Common phrases are understood by code first: free, fast, always the same.
   const quick = await quickChat(userId, text)

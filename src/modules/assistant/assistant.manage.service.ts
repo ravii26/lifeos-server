@@ -188,7 +188,7 @@ export const manageChat = async (userId: string, text: string): Promise<ChatResu
   if (intent.verb === "KEEP") return reply("Okay, nothing changed.")
   // Wiping everything is never done by a chat sentence: it lives in You, with its own confirmation.
   if (!intent.kind && /^(?:my\s+)?(?:account|data|everything|all(?:\s+(?:of\s+)?(?:my\s+)?(?:data|stuff|things))?|profile)$/i.test(intent.name || (intent.all ? "all" : ""))) {
-    return reply("I won't delete everything from a chat message. Open You, then Account and privacy; it asks you to confirm there. I can remove or pause one thing at a time, or all your habits, reminders or goals.")
+    return reply("I won't delete everything from a chat message. Open You, then Account and privacy; it asks you to confirm there. I can remove or pause one thing at a time, or all your habits, reminders or goals. For what you gave me, say \"delete everything I gave you\", or \"delete my gym plan\".")
   }
   if (intent.verb === "RESTORE") return restoreChat(userId, intent)
 
