@@ -14,6 +14,7 @@ import { addUtcDays, dateFromKey, localDayStartMs, utcDayKey } from "../../share
 import { recordActivity } from "../activity/activity.service.js"
 import { getClock } from "../now/now.service.js"
 import { cleanDraft, draftPrompt, fallbackDraft, rulesForToday } from "./allynote.extras.rules.js"
+import { ruleForToday } from "../life/life.rules.js"
 
 const router = Router()
 router.use(authenticate)
@@ -44,7 +45,38 @@ router.get("/for-today", async (req: Request, res: Response) => {
     }),
   ])
   const rules = notes.map((n) => ({ id: n.id, title: n.title, collection: n.collection, items: n.items, showBefore: metaOf(n.meta).showBefore === true }))
-  sendSuccess(res, "Rules for today", rulesForToday(rules, tasks))
+  // Today's calendar events from the phone, read on the phone (OF7): their titles only.
+  const events = String(req.query.events ?? "")
+    .split("|")
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2)
+    .slice(0, 20)
+    .map((title) => ({ title: title.slice(0, 120) }))
+  sendSuccess(res, "Rules for today", rulesForToday(rules, [...events, ...tasks]))
+})
+
+// POST /ally-notes/rules-for-events { events: [{ title, at }] } — for each upcoming
+// calendar event, the rule of theirs that fits it, if any (OF7, LN8). The phone
+// shows it once, 30 minutes before. Titles only; nothing is kept.
+router.post("/rules-for-events", async (req: Request, res: Response) => {
+  const userId = req.user!.id
+  const body = z.object({ events: z.array(z.object({ title: z.string().min(1).max(200), at: z.string().max(40) })).max(20) }).parse(req.body ?? {})
+  const [notes, lifeRules] = await Promise.all([
+    prisma.allyNote.findMany({ where: { userId, collection: { not: "People" } }, select: { id: true, title: true, collection: true, items: true, meta: true } }),
+    prisma.entry.findMany({ where: { userId, kind: "RULE", archivedAt: null }, select: { title: true, topic: true }, take: 100 }),
+  ])
+  const rules = notes.map((n) => ({ id: n.id, title: n.title, collection: n.collection, items: n.items, showBefore: metaOf(n.meta).showBefore === true }))
+  const out: { title: string; at: string; rule: string; items: string[] }[] = []
+  for (const e of body.events) {
+    const note = rulesForToday(rules, [{ title: e.title }])[0]
+    if (note) {
+      out.push({ title: e.title, at: e.at, rule: note.title, items: note.items.slice(0, 3) })
+      continue
+    }
+    const own = ruleForToday(lifeRules, [e.title])
+    if (own) out.push({ title: e.title, at: e.at, rule: own.title, items: [] })
+  }
+  sendSuccess(res, "Rules for events", { matches: out })
 })
 
 // POST /ally-notes/:id/when-needed — show these rules before a matching event, or stop. Undo puts it back.
