@@ -16,6 +16,7 @@
    Silent, sick, travelling or on holiday: nothing. Reminders they set are
    separate and always come.
    ===================================================================== */
+import { bigDayMorning } from "../life/days.rules.js"
 import { toMin, type Block, type DayBlock, type Mode, type SuggestedBlock } from "./now.rules.js"
 
 export type Proactivity = "NORMAL" | "QUIETER" | "SILENT"
@@ -58,6 +59,8 @@ export interface AgendaDayInput {
   own: { title: string; detail: string | null; topic: string; time: string | null }[]
   // What they are trying this week, if anything (life.rules.ts).
   trying?: string | null
+  // A big day they named ("interview tomorrow"): that morning says only that (days.rules.ts).
+  bigDay?: string | null
 }
 
 export const MAX_PER_DAY = 8
@@ -99,6 +102,15 @@ export const agendaForDay = (d: AgendaDayInput): AgendaItem[] => {
 
   const dueToday = d.due.filter((x) => x.when === "today").map((x) => x.title)
 
+  // A big day: the morning names it and nothing else unasked comes. Their own times still do.
+  if (d.bigDay) {
+    if (d.level === "NORMAL" || d.level === "QUIETER") {
+      const m = bigDayMorning(d.bigDay)
+      items.push({ key: `${d.dayKey}:MORNING`, kind: "MORNING", dayKey: d.dayKey, atMin: wake, title: m.title, body: m.body, actions: [] })
+    }
+    return items.filter((i) => i.atMin > d.nowMin).sort((a, b) => a.atMin - b.atMin).slice(0, MAX_PER_DAY)
+  }
+
   // The morning card: today in a few lines. Never yesterday, numbers or a backlog.
   if (d.level === "NORMAL" && d.mode === "NORMAL" && !(d.busyUntilMin !== null && wake < d.busyUntilMin)) {
     const lines = [...d.own].sort((a, b) => (a.time ?? "99:99").localeCompare(b.time ?? "99:99")).map((p) => (p.time ? `${fmt(toMin(p.time))} ${p.title}` : p.title))
@@ -106,6 +118,9 @@ export const agendaForDay = (d: AgendaDayInput): AgendaItem[] => {
     // A look in the morning makes the evening start easier: tonight's one thing, named early.
     const tonight = d.own.some((p) => !p.time) ? null : d.suggested.filter((b) => b.block === "EVENING" || b.block === "NIGHT").flatMap((b) => b.items)[0]?.title
     if (lines.length && tonight) lines.push(`Tonight, if you like: ${tonight}`)
+    // A long free day (a weekend with no office): one loose shape, never a schedule.
+    const shape = looseShape(d)
+    if (shape) lines.unshift(shape)
     if (d.trying) lines.push(`Trying: ${d.trying}`)
     if (lines.length) {
       const more = lines.length - 3
@@ -160,6 +175,28 @@ export const agendaForDay = (d: AgendaDayInput): AgendaItem[] => {
     .sort((a, b) => a.atMin - b.atMin)
     .filter((i) => !UNASKED.has(i.kind) || ++unasked <= MAX_UNASKED)
     .slice(0, MAX_PER_DAY)
+}
+
+/** A free day this long or more gets a loose shape in the morning. */
+export const LOOSE_DAY_MINUTES = 240
+
+/**
+ * "A free day. A loose shape, if you like: X, then Y. The rest is yours."
+ * Only on a weekend day with no office and at least 4 free hours, from two
+ * different parts of the day; null otherwise.
+ */
+export const looseShape = (d: Pick<AgendaDayInput, "weekday" | "blocks" | "suggested" | "mode">): string | null => {
+  if (d.mode !== "NORMAL" || (d.weekday !== 0 && d.weekday !== 6) || d.blocks.some((b) => b.block === "OFFICE")) return null
+  if (d.blocks.reduce((n, b) => n + b.freeMinutes, 0) < LOOSE_DAY_MINUTES) return null
+  const picks: string[] = []
+  for (const b of d.suggested) {
+    if (b.block === "NIGHT") continue
+    const first = b.items.find((i) => !picks.includes(i.title))
+    if (first) picks.push(first.title)
+    if (picks.length === 2) break
+  }
+  if (picks.length < 2) return null
+  return `A free day. A loose shape, if you like: ${picks[0]}, then ${picks[1]}. The rest is yours.`
 }
 
 export const MAX_UNASKED = 3

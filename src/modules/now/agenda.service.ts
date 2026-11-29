@@ -13,6 +13,7 @@ import { formatAmount } from "./brain.rules.js"
 import { mondayOf, weeklyTargets } from "./brain.service.js"
 import { suggestDay, type DayBlock, type Mode } from "./now.rules.js"
 import { dayPlans } from "../entry/when.service.js"
+import { bigDayOn } from "../life/days.chat.js"
 import { getClock, getDay, getMode, lastActiveGapDays, loadCandidates, type Clock } from "./now.service.js"
 
 export interface AgendaDto {
@@ -84,7 +85,7 @@ const dayInput = async (
 ): Promise<AgendaDayInput> => {
   const busyUntilMin =
     o.busyUntil && o.busyUntil.getTime() > c.now.getTime() ? Math.round((o.busyUntil.getTime() - localDayStartMs(c.todayKey, c.tz)) / 60_000) : null
-  const [gapDays, candidates, due, done, week, own, trying] = await Promise.all([
+  const [gapDays, candidates, due, done, week, own, trying, bigDay] = await Promise.all([
     lastActiveGapDays(userId, c),
     loadCandidates(userId, c, { ahead: true }),
     dueSoon(userId, c),
@@ -92,6 +93,7 @@ const dayInput = async (
     c.weekday === 0 ? weekLines(userId, c) : Promise.resolve([]),
     dayPlans(userId, c.todayKey, o.isToday),
     prisma.entry.findFirst({ where: { userId, kind: "TRY", archivedAt: null }, orderBy: { createdAt: "desc" }, select: { title: true } }).then((t) => t?.title ?? null),
+    bigDayOn(userId, c.todayKey).catch(() => null),
   ])
   const suggested = suggestDay({
     nowMin: Math.max(c.nowMin, busyUntilMin ?? -1),
@@ -122,6 +124,7 @@ const dayInput = async (
     week,
     own,
     trying,
+    bigDay,
   }
 }
 

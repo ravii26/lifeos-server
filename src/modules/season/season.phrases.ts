@@ -14,6 +14,8 @@ const PARK = /^(?:please\s+)?park\s+(?:my\s+|the\s+)?(.+?)(?:\s+(?:until|till|ti
 // The answer to "which one makes room?" (sent by the app's button): the other one is parked.
 const FOCUS_SWAP = /^(?:please\s+)?make\s+(?:my\s+|the\s+)?(.+?)\s+(?:a\s+|my\s+|the\s+)?(?:main\s+)?focus\s+instead\s+of\s+(?:my\s+|the\s+)?(.+?)[.!]?$/i
 const FOCUS = /^(?:please\s+)?make\s+(?:my\s+|the\s+)?(.+?)\s+(?:a\s+|my\s+|the\s+)?(?:main\s+)?focus(?:\s+(?:now|this season))?[.!]?$/i
+// "Orqaa is priority 1 now", "make DSA my top priority": the same as focus.
+const PRIORITY = /^(?:please\s+)?(?:make\s+(?:my\s+|the\s+)?(.+?)\s+(?:my\s+|the\s+)?(?:top\s+|first\s+|main\s+|number\s+one\s+)?priority|(?:my\s+|the\s+)?(.+?)\s+is\s+(?:my\s+|the\s+)?(?:top\s+|first\s+|main\s+)?priority(?:\s+(?:1|one|no\.?\s*1|#1|number\s+one))?)(?:\s+(?:now|from\s+now|this\s+season))?[.!]?$/i
 
 const clean = (s: string) => s.replace(/\b(area|goal|stuff|things)\b/gi, "").replace(/\s+/g, " ").trim()
 
@@ -26,6 +28,9 @@ export const seasonIntent = (text: string): SeasonIntent | null => {
   if (s && clean(s[1]!) && clean(s[2]!)) return { kind: "FOCUS", name: clean(s[1]!), instead: clean(s[2]!) }
   const f = t.match(FOCUS)
   if (f && clean(f[1]!)) return { kind: "FOCUS", name: clean(f[1]!) }
+  const pr = t.match(PRIORITY)
+  const named = pr ? clean(pr[1] ?? pr[2] ?? "") : ""
+  if (named) return { kind: "FOCUS", name: named }
   return null
 }
 

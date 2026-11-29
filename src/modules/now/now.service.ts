@@ -6,6 +6,8 @@
 import { stepOffered } from "../milestone/milestone.rules.js"
 import type { ActivitySource, Prisma } from "@prisma/client"
 import prisma from "../../lib/prisma.js"
+import { neverWords } from "../life/days.chat.js"
+import { neverOffered } from "../life/days.rules.js"
 import { recordActivity, type UndoPayload } from "../activity/activity.service.js"
 import { localToUtc } from "../assistant/assistant.capture.js"
 import { env } from "../../config/env.config.js"
@@ -289,7 +291,9 @@ export const loadCandidates = async (userId: string, c: Clock, opts: { ahead?: b
   }))
 
   // "Tomorrow", "this weekend" and parked mean exactly that: nothing suggested before then.
-  return [...fromTasks, ...fromHabits, ...fromTargets, ...fromEntries].filter((c) => !holds.has(c.sourceId))
+  // "Never suggest X" means never (days.rules.ts), until they say otherwise.
+  const never = await neverWords(userId).catch(() => [])
+  return [...fromTasks, ...fromHabits, ...fromTargets, ...fromEntries].filter((c) => !holds.has(c.sourceId) && !neverOffered(c.title, never))
 }
 
 // Prep steps ("soak the oats") surface from the prep time on, the evening

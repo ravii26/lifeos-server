@@ -41,6 +41,7 @@ import { matchTarget, quickIntent } from "./assistant.quick.js"
 import { logChat } from "./assistant.log.js"
 import { keepHappened, tellChat } from "../entry/record.service.js"
 import { lifeChat } from "../life/life.chat.js"
+import { daysChat } from "../life/days.chat.js"
 import { checkItem } from "../entry/entry.rules.js"
 import { keptFor, loadWhen } from "../entry/when.service.js"
 import { whatNow } from "../entry/when.rules.js"
@@ -1198,6 +1199,14 @@ export const assistantChat = async (
   }
 
   if (isCrisis(text)) return { role: "FRIEND", reply: CRISIS_REPLY, actions: [], usedAi: false }
+
+  // Big days, pause everything, waiting on, never suggest, comparing (days.rules.ts),
+  // before anything that reads "pause …" or "I'm back" as something else.
+  const days = await daysChat(userId, text).catch((err) => {
+    logger.warn("Day words failed:", err)
+    return null
+  })
+  if (days) return days
 
   // Common phrases are understood by code first: free, fast, always the same.
   const quick = await quickChat(userId, text)

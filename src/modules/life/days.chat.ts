@@ -1,0 +1,101 @@
+// Acts on days.rules.ts: big days, pause everything, waiting on, never suggest,
+// comparing. Code only, no AI, each with Undo where something is kept.
+
+import prisma from "../../lib/prisma.js"
+import { getUserNow } from "../../lib/rag.js"
+import { dateFromKey } from "../../shared/utils/time.util.js"
+import { recordActivity } from "../activity/activity.service.js"
+import { dayWords } from "../entry/record.rules.js"
+import { OTHER_TOPIC } from "../entry/entry.rules.js"
+import { setProactivityService } from "../now/agenda.service.js"
+import { addDays } from "./life.rules.js"
+import { comparingReply, daysSaid, WAIT_DAYS, waitingTitle } from "./days.rules.js"
+
+const said = (reply: string, actions: { type: "RECORDED"; id: string; title: string; topic: string; activityId?: string }[] = []) => ({
+  role: "ASSISTANT" as const,
+  reply,
+  actions,
+  usedAi: false,
+})
+
+const keepEntry = async (userId: string, kind: string, title: string, label: string, o: { date?: string | null; detail?: string | null } = {}) => {
+  const row = await prisma.entry.create({ data: { userId, kind, title: title.slice(0, 200), topic: OTHER_TOPIC, detail: o.detail ?? null, date: o.date ? dateFromKey(o.date) : null } })
+  const ev = await recordActivity(userId, { type: "CREATED", itemType: "NOTE", itemId: row.id, title: `${label}: ${title}`, source: "APP", undo: { kind: "REMOVE_ENTRY", entryId: row.id } })
+  return { type: "RECORDED" as const, id: row.id, title, topic: OTHER_TOPIC, activityId: ev?.id ?? undefined }
+}
+
+/** Their "never suggest" words, for the candidate list (now.service.ts). */
+export const neverWords = async (userId: string): Promise<string[]> =>
+  (await prisma.entry.findMany({ where: { userId, kind: "NEVER", archivedAt: null }, select: { title: true }, take: 100 })).map((e) => e.title)
+
+/** Today's big day, if they named one. */
+export const bigDayOn = async (userId: string, dayKey: string): Promise<string | null> =>
+  (await prisma.entry.findFirst({ where: { userId, kind: "BIGDAY", archivedAt: null, date: dateFromKey(dayKey) }, orderBy: { createdAt: "desc" }, select: { title: true } }))?.title ?? null
+
+export const daysChat = async (userId: string, text: string) => {
+  const today = (await getUserNow(userId)).isoDate
+  const s = daysSaid(text, today)
+  if (!s) return null
+
+  if (s.kind === "PAUSE") {
+    const set = await prisma.userSettings.findUnique({ where: { userId }, select: { proactivity: true } })
+    const prev = set?.proactivity ?? "NORMAL"
+    if (prev !== "SILENT") {
+      await prisma.entry.create({ data: { userId, kind: "PAUSED", title: "Paused", topic: OTHER_TOPIC, detail: prev, date: dateFromKey(today) } })
+      await setProactivityService(userId, "SILENT")
+    }
+    return said("Paused. Nothing from me until you say \"I'm back\". Only reminders you set yourself still come. Take care of what matters.")
+  }
+
+  if (s.kind === "BACK") {
+    const paused = await prisma.entry.findFirst({ where: { userId, kind: "PAUSED", archivedAt: null }, orderBy: { createdAt: "desc" } })
+    if (!paused) return null // not a pause they asked for: let the rest of chat answer
+    await prisma.entry.updateMany({ where: { userId, kind: "PAUSED", archivedAt: null }, data: { archivedAt: new Date() } })
+    const level = paused.detail === "QUIETER" ? "QUIETER" : "NORMAL"
+    await setProactivityService(userId, level)
+    return said("Welcome back. I'll start gently: nothing to catch up on, just today.")
+  }
+
+  if (s.kind === "BIGDAY") {
+    const kept = await keepEntry(userId, "BIGDAY", s.title, "A big day", { date: s.dayKey })
+    const when = dayWords(s.dayKey, today)
+    return said(`Noted: ${s.title}. ${when.charAt(0).toUpperCase() + when.slice(1)}, I'll only say that in the morning and stay quiet otherwise. Your own reminders still come.`, [kept])
+  }
+
+  if (s.kind === "WAITING") {
+    const due = addDays(today, WAIT_DAYS)
+    const title = waitingTitle(s.title)
+    const t = await prisma.task.create({ data: { userId, title, dueDate: dateFromKey(due), dueKind: "ON", sizeMinutes: 5 } })
+    const ev = await recordActivity(userId, { type: "CREATED", itemType: "TASK", itemId: t.id, title, source: "CHAT", undo: { kind: "ARCHIVE_TASK", taskId: t.id } })
+    return said(`Noted. If nothing has come by ${dayWords(due, today)}, I'll bring it back then, once.`, [
+      { type: "RECORDED", id: t.id, title, topic: OTHER_TOPIC, activityId: ev?.id ?? undefined },
+    ])
+  }
+
+  if (s.kind === "NEVER") {
+    const kept = await keepEntry(userId, "NEVER", s.title, "Never suggest")
+    return said(`Okay. I won't suggest ${s.title} again. Say "you can suggest ${s.title}" if that changes.`, [kept])
+  }
+
+  if (s.kind === "ALLOW") {
+    const rows = await prisma.entry.findMany({ where: { userId, kind: "NEVER", archivedAt: null }, select: { id: true, title: true } })
+    const plain = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+    const hit = rows.filter((r) => plain(r.title) === plain(s.title))
+    if (!hit.length) return said(`${s.title} was never off the list, so it can come up as usual.`)
+    await prisma.entry.updateMany({ where: { userId, id: { in: hit.map((h) => h.id) } }, data: { archivedAt: new Date() } })
+    return said(`Okay, ${s.title} can come up again.`)
+  }
+
+  // Comparing: what's theirs lately, from wins they kept and things they finished.
+  const since = new Date(Date.now() - 21 * 86_400_000)
+  const [wins, done] = await Promise.all([
+    prisma.entry.findMany({ where: { userId, kind: "WIN", archivedAt: null, createdAt: { gte: since } }, orderBy: { createdAt: "desc" }, take: 3, select: { title: true } }),
+    prisma.activityEvent.findMany({
+      where: { userId, type: { in: ["DONE", "LOGGED"] }, undoneAt: null, source: { not: "SYSTEM" }, at: { gte: since } },
+      orderBy: { at: "desc" },
+      take: 10,
+      select: { title: true },
+    }),
+  ])
+  return { role: "FRIEND" as const, reply: comparingReply([...wins.map((w) => w.title), ...done.map((d) => d.title ?? "")]), actions: [], usedAi: false }
+}
